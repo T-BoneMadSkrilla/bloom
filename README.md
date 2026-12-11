@@ -1,3 +1,26 @@
+# Bloom
+
+Bloom runs PokeDaisy on the Mac: a SwiftUI game library (`mac/bloom/`) that plays your Game Boy, Game Boy
+Color and GBA games in PokeDaisy's own player, live companion and all.
+
+**Based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com.** Bloom is a fork, not PokeDaisy, and PokeDaisy's
+author doesn't support it: report Bloom problems here, not upstream.
+
+- A Mac with Apple silicon, macOS 14 or later.
+- Your own games, dumped from cartridges you own. Bloom includes no games, BIOS or game art.
+
+Build it with CMake, SDL2 and the Xcode command line tools (`brew install cmake sdl2`):
+
+    mac/bloom/build.sh
+
+That writes `build/bloom/Bloom.app`. Put your games in `~/Documents/pokemon` (or add a folder in Settings) and
+double-click one. GBA games run on the mGBA core for now (armGBA doesn't load on Apple silicon). DS and 3DS
+games, and a Metal renderer for them, are next.
+
+Everything below is PokeDaisy's own README.
+
+---
+
 <div align="center">
 
 <img src="https://pokedaisy.com/og.png" alt="PokeDaisy: Game Boy, Game Boy Color, GBA and DS player with a live companion, on two screens or one, for Pokemon games and ROM hacks, free and open source" width="100%">
