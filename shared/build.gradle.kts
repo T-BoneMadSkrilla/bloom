@@ -82,6 +82,15 @@ kotlin {
         }
     }
 
+    // Bloom (mac/bloom): the companion's game logic for the Mac player, a static framework its Swift links. The engine
+    // stays the player's own (it hands its reads over as an EmulatorCore), so no cinterop here.
+    macosArm64 {
+        binaries.framework {
+            baseName = "BloomShared"
+            isStatic = true
+        }
+    }
+
     sourceSets {
         commonMain {
             dependencies {

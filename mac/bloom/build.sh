@@ -6,7 +6,7 @@
 #
 #   mac/bloom/build.sh [out dir]      default: <repo>/build/bloom
 #
-# Needs Xcode, CMake and Ninja (brew install cmake ninja).
+# Needs Xcode, CMake, Ninja and JDK 17 for the companion (brew install cmake ninja openjdk@17).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -36,8 +36,16 @@ cmake -S "$here/n3ds" -B "$n3ds" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX
 cmake --build "$n3ds" --target pk_n3ds
 moltenvk="$n3ds/externals/MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib"
 
+# The companion's game logic: the app's shared/ module as a static Kotlin/Native framework.
+if [ -z "${JAVA_HOME:-}" ] && [ -d /opt/homebrew/opt/openjdk@17 ]; then
+  export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+fi
+(cd "$src" && ./gradlew --configure-on-demand -q :shared:linkReleaseFrameworkMacosArm64)
+kotlin="$src/shared/build/bin/macosArm64/releaseFramework"
+
 swiftc -O -target arm64-apple-macos14 -import-objc-header "$here/Player/Bridging.h" -I "$core/include" \
-  -I "$here/n3ds" "$here"/Player/*.swift -L "$core" -lpkcore -lc++ -lz -L "$n3ds" -lpk_n3ds \
+  -I "$here/n3ds" -F "$kotlin" "$here"/Player/*.swift -L "$core" -lpkcore -lc++ -lz -L "$n3ds" -lpk_n3ds \
+  -framework BloomShared \
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$work/Bloom Player"
 swiftc -O -parse-as-library -target arm64-apple-macos14 "$here"/Sources/Bloom/*.swift -o "$work/Bloom"
 

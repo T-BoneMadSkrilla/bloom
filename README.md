@@ -11,7 +11,7 @@ author doesn't support it: report Bloom problems here, not upstream.
 - A Mac with Apple silicon, macOS 14 or later.
 - Your own games, dumped from cartridges you own. Bloom includes no games, BIOS or game art.
 
-Build it with Xcode, CMake and Ninja (`brew install cmake ninja`):
+Build it with Xcode, CMake, Ninja and JDK 17 (`brew install cmake ninja openjdk@17`):
 
     mac/bloom/build.sh
 
@@ -20,8 +20,11 @@ double-click one. DS and 3DS games show both screens, one above the other; click
 3DS game the arrow keys are the circle pad and I / J / K / L the D-pad. 3DS games must be decrypted: Bloom carries
 no console keys. Saves are backed up before each game starts (`~/Library/Application Support/Bloom/Data`).
 
-Not there yet: the companion (SwiftUI screens over PokeDaisy's Kotlin game logic) and melonDS's recompiler for
-faster DS games.
+The companion opens in its own window beside a GB, GBA or DS game (⌘K shows or hides it): PARTY, BATTLE (the foe's
+weaknesses, your moves' matchups, the foe's team) and BAG, SwiftUI screens over PokeDaisy's own Kotlin game logic
+(`shared/`, built for macOS as `BloomShared.framework`).
+
+Not there yet: the companion for 3DS games, PokeDaisy's other tabs, and melonDS's recompiler for faster DS games.
 
 Everything below is PokeDaisy's own README.
 

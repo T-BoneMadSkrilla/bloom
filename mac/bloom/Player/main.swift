@@ -1,16 +1,20 @@
 import AppKit
+import SwiftUI
 
 // Bloom Player: one game in one window, started by Bloom (or by hand).
 //   Bloom Player <rom> [--data <folder>]
 // The folder holds saves/ (and their backups) and states/. BLOOM_TITLE names the window, BLOOM_FULLSCREEN=1 opens it
 // full screen. Exit codes: 0 closed, 2 the game wouldn't open, 64 bad arguments.
 
+@MainActor
 final class PlayerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let emulator: GameSession
     private var window: NSWindow!
     private var signals: DispatchSourceSignal?
     private var stopped = false
     private var terminating = false
+    private var companionWindow: NSWindow?
+    private var companionModel: CompanionModel?
 
     init(session: GameSession) {
         self.emulator = session
@@ -48,18 +52,22 @@ final class PlayerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.center()
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(view)
+        if emulator is Emulator { openCompanion() }
         if ProcessInfo.processInfo.environment["BLOOM_FULLSCREEN"] == "1" { window.toggleFullScreen(nil) }
         NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
 
         emulator.onStopped = { [weak self] in
             guard let self else { return }
             (self.window.contentView as? N3dsView)?.stopPolling()
+            self.companionModel?.stop()
             if let n3ds = self.emulator as? N3dsSession, n3ds.failure != 0, !self.terminating { exit(4) }
             self.stopped = true
             if self.terminating {
                 NSApp.reply(toApplicationShouldTerminate: true)
             } else {
-                NSApp.terminate(nil)
+                // The save is written and the game closed. NSApp.terminate would wait on the main queue this runs on.
+                exit(0)
             }
         }
         // Bloom's STOP: the save finished first, then the same exit as Cmd-Q. NSApp.terminate can't be called from
@@ -69,6 +77,31 @@ final class PlayerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         source.setEventHandler { [weak self] in self?.emulator.stop() }
         source.resume()
         signals = source
+    }
+
+    /// The companion in its own window to the game's right, like the bottom screen of a two-screen handheld.
+    private func openCompanion() {
+        let model = CompanionModel()
+        let host = NSHostingView(rootView: CompanionView(model: model))
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: window.frame.height),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        w.title = "Companion"
+        w.isReleasedWhenClosed = false
+        w.contentView = host
+        w.contentMinSize = NSSize(width: 320, height: 360)
+        var frame = window.frame
+        frame.origin.x -= 210
+        window.setFrame(frame, display: false)
+        w.setFrameTopLeftPoint(NSPoint(x: frame.maxX + 8, y: frame.maxY))
+        w.orderFront(nil)
+        companionWindow = w
+        companionModel = model
+        model.start()
+    }
+
+    @objc func toggleCompanion(_ sender: Any?) {
+        guard let w = companionWindow else { return }
+        if w.isVisible { w.orderOut(nil) } else { w.orderFront(nil) }
     }
 
     /// Four times the game's size (two for a DS's two screens), so it opens sharp.
@@ -132,6 +165,9 @@ func buildMenu(_ target: PlayerDelegate) -> NSMenu {
     let full = viewMenu.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)),
                                 keyEquivalent: "f")
     full.keyEquivalentModifierMask = [.control, .command]
+    let companion = viewMenu.addItem(withTitle: "Show / Hide Companion", action: #selector(PlayerDelegate.toggleCompanion(_:)),
+                                     keyEquivalent: "k")
+    companion.target = target
     viewItem.submenu = viewMenu
     bar.addItem(viewItem)
 
@@ -165,7 +201,7 @@ let romURL = URL(fileURLWithPath: romPath)
 let session: GameSession = ["3ds", "cci"].contains(romURL.pathExtension.lowercased())
     ? N3dsSession(rom: romURL, data: data)
     : Emulator(rom: romURL, data: data)
-let player = PlayerDelegate(session: session)
+let player = MainActor.assumeIsolated { PlayerDelegate(session: session) }
 app.delegate = player
 app.setActivationPolicy(.regular)
 app.mainMenu = buildMenu(player)
