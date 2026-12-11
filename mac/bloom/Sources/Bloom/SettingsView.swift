@@ -85,6 +85,9 @@ struct ControlsSettings: View {
         ("Full screen", "⌃⌘F"), ("Companion", "⌘K"), ("Quit game", "⌘Q"),
         ("3DS: circle pad", "Arrow keys"), ("3DS: D-pad", "I  J  K  L"),
         ("3DS: ZL  ZR  HOME", "1  2  H"),
+        ("Controller: A  B", "B  A (right and bottom buttons)"), ("Controller: X  Y", "Y  X"),
+        ("Controller: Start  Select", "Menu  View"), ("Controller: fast-forward", "Right stick press"),
+        ("Controller: 3DS circle pad, HOME", "Left stick, Xbox button"),
     ]
 
     var body: some View {

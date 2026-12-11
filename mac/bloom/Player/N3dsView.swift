@@ -10,6 +10,7 @@ final class N3dsView: NSView {
     private var timer: Timer?
     private var started = false
     private var touching = false
+    private var fastForwarding = false
 
     // Settings::NativeButton bits.
     private enum B {
@@ -86,12 +87,10 @@ final class N3dsView: NSView {
         if event.modifierFlags.contains(.command) { return super.keyDown(with: event) }
         if event.isARepeat { return }
         held.insert(event.keyCode)
-        if event.keyCode == Self.fastForwardKey { session.setFastForward(true) }
     }
 
     override func keyUp(with event: NSEvent) {
         held.remove(event.keyCode)
-        if event.keyCode == Self.fastForwardKey { session.setFastForward(false) }
     }
 
     override func flagsChanged(with event: NSEvent) {}
@@ -104,7 +103,12 @@ final class N3dsView: NSView {
         if held.contains(124) { x += 1 }
         if held.contains(126) { y += 1 }
         if held.contains(125) { y -= 1 }
-        if let pad = GCController.current?.extendedGamepad ?? GCController.controllers().first?.extendedGamepad {
+        let ff = held.contains(Self.fastForwardKey) || Pad.fastForward
+        if ff != fastForwarding {
+            fastForwarding = ff
+            session.setFastForward(ff)
+        }
+        if let pad = Pad.current {
             if pad.dpad.up.isPressed { bits |= B.up }
             if pad.dpad.down.isPressed { bits |= B.down }
             if pad.dpad.left.isPressed { bits |= B.left }

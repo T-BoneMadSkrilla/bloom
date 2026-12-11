@@ -18,7 +18,8 @@ Build it with Xcode, CMake, Ninja and JDK 17 (`brew install cmake ninja openjdk@
 That writes `build/bloom/Bloom.app`. Put your games in `~/Documents/pokemon` (or add a folder in Settings) and
 double-click one. DS and 3DS games show both screens, one above the other; click the bottom one to touch it. On a
 3DS game the arrow keys are the circle pad and I / J / K / L the D-pad. 3DS games must be decrypted: Bloom carries
-no console keys. Saves are backed up before each game starts (`~/Library/Application Support/Bloom/Data`).
+no console keys. A controller (Xbox, PlayStation, Switch Pro or any MFi pad) works too: hold the right stick in to
+fast-forward. Saves are backed up before each game starts (`~/Library/Application Support/Bloom/Data`).
 
 The companion opens in its own window beside a GB, GBA or DS game (⌘K shows or hides it): PARTY, BATTLE (the foe's
 weaknesses, your moves' matchups, the foe's team) and BAG, SwiftUI screens over PokeDaisy's own Kotlin game logic

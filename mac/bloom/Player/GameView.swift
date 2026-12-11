@@ -13,6 +13,7 @@ final class GameView: MTKView, MTKViewDelegate {
     private var picture = CGRect.zero         // where the game is drawn, in view points (bottom-left origin)
     private var keyboard: UInt32 = 0
     private var held = Set<UInt16>()
+    private var fastForwarding = false
 
     private static let shader = """
     #include <metal_stdlib>
@@ -57,6 +58,11 @@ final class GameView: MTKView, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         emulator.setKeys(keyboard | Self.controllerKeys())
+        let ff = held.contains(Self.fastForwardKey) || Pad.fastForward
+        if ff != fastForwarding {
+            fastForwarding = ff
+            emulator.setFastForward(ff)
+        }
         serial = emulator.takeFrame(after: serial) { pixels, w, h in
             if texture?.width != w || texture?.height != h {
                 let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h,
@@ -116,14 +122,12 @@ final class GameView: MTKView, MTKViewDelegate {
 
     private func updateKeys() {
         keyboard = held.reduce(0) { $0 | (Self.keyMap[$1] ?? 0) }
-        emulator.setFastForward(held.contains(Self.fastForwardKey))
     }
 
     // MARK: controller
 
     private static func controllerKeys() -> UInt32 {
-        guard let pad = GCController.current?.extendedGamepad ?? GCController.controllers().first?.extendedGamepad
-        else { return 0 }
+        guard let pad = Pad.current else { return 0 }
         var bits: UInt32 = 0
         let stick = pad.leftThumbstick
         if pad.dpad.up.isPressed || stick.yAxis.value > 0.5 { bits |= Key.up }

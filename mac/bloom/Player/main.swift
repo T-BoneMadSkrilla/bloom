@@ -197,6 +197,7 @@ guard let romPath else {
 }
 
 let app = NSApplication.shared
+Pad.setUp()
 let romURL = URL(fileURLWithPath: romPath)
 let session: GameSession = ["3ds", "cci"].contains(romURL.pathExtension.lowercased())
     ? N3dsSession(rom: romURL, data: data)
