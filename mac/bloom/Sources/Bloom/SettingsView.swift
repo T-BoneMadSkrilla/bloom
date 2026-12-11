@@ -83,12 +83,14 @@ struct ControlsSettings: View {
         ("L  R", "Q  E"), ("Start  Select", "Return  Delete"),
         ("Fast-forward (held)", "Space"), ("Save / load state", "⌘S  ⌘L"),
         ("Full screen", "⌃⌘F"), ("Quit game", "⌘Q"),
+        ("3DS: circle pad", "Arrow keys"), ("3DS: D-pad", "I  J  K  L"),
+        ("3DS: ZL  ZR  HOME", "1  2  H"),
     ]
 
     var body: some View {
         Form {
             Section("Controller") {
-                Text("Xbox, PlayStation and other controllers work as they connect: the right face button is the game's A, the bottom one B, Menu is START and Options SELECT. On a DS game, click or drag on the bottom screen to touch it.")
+                Text("Xbox, PlayStation and other controllers work as they connect: the right face button is the game's A, the bottom one B, Menu is START and Options SELECT. On a DS or 3DS game, click or drag on the bottom screen to touch it.")
                     .foregroundStyle(.secondary)
             }
             Section("Keyboard") {

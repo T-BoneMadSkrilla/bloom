@@ -6,30 +6,43 @@ import AppKit
 // full screen. Exit codes: 0 closed, 2 the game wouldn't open, 64 bad arguments.
 
 final class PlayerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private let emulator: Emulator
+    private let emulator: GameSession
     private var window: NSWindow!
     private var signals: DispatchSourceSignal?
     private var stopped = false
     private var terminating = false
 
-    init(emulator: Emulator) {
-        self.emulator = emulator
+    init(session: GameSession) {
+        self.emulator = session
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard emulator.start() else {
-            FileHandle.standardError.write("Bloom: couldn't open \(emulator.rom.path)\n".data(using: .utf8)!)
+        let view: NSView
+        let (w, h) = startSize()
+        let bounds = NSRect(x: 0, y: 0, width: w, height: h)
+        if let n3ds = emulator as? N3dsSession {
+            let code = n3ds.prepare()
+            if code != 0 {
+                FileHandle.standardError.write("Bloom: couldn't open \(emulator.rom.path)\n".data(using: .utf8)!)
+                exit(code)
+            }
+            view = N3dsView(frame: bounds, session: n3ds)
+        } else if let gba = emulator as? Emulator {
+            guard gba.start() else {
+                FileHandle.standardError.write("Bloom: couldn't open \(emulator.rom.path)\n".data(using: .utf8)!)
+                exit(2)
+            }
+            view = GameView(frame: bounds, emulator: gba)
+        } else {
             exit(2)
         }
-        let (w, h) = startSize()
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: w, height: h),
+        window = NSWindow(contentRect: bounds,
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = ProcessInfo.processInfo.environment["BLOOM_TITLE"]
             ?? emulator.rom.deletingPathExtension().lastPathComponent
         window.collectionBehavior = [.fullScreenPrimary]
         window.contentAspectRatio = NSSize(width: w, height: h)
         window.delegate = self
-        let view = GameView(frame: window.contentView!.bounds, emulator: emulator)
         view.autoresizingMask = [.width, .height]
         window.contentView = view
         window.center()
@@ -40,6 +53,8 @@ final class PlayerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         emulator.onStopped = { [weak self] in
             guard let self else { return }
+            (self.window.contentView as? N3dsView)?.stopPolling()
+            if let n3ds = self.emulator as? N3dsSession, n3ds.failure != 0, !self.terminating { exit(4) }
             self.stopped = true
             if self.terminating {
                 NSApp.reply(toApplicationShouldTerminate: true)
@@ -58,9 +73,10 @@ final class PlayerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Four times the game's size (two for a DS's two screens), so it opens sharp.
     private func startSize() -> (CGFloat, CGFloat) {
-        switch emulator.platform {
-        case .nds: return (512, 768)
-        case .gb: return (640, 576)
+        if emulator is N3dsSession { return (800, 960) }   // 400x240 over 320x240, twice
+        switch emulator.rom.pathExtension.lowercased() {
+        case "nds": return (512, 768)
+        case "gb", "gbc": return (640, 576)
         default: return (960, 640)
         }
     }
@@ -145,7 +161,11 @@ guard let romPath else {
 }
 
 let app = NSApplication.shared
-let player = PlayerDelegate(emulator: Emulator(rom: URL(fileURLWithPath: romPath), data: data))
+let romURL = URL(fileURLWithPath: romPath)
+let session: GameSession = ["3ds", "cci"].contains(romURL.pathExtension.lowercased())
+    ? N3dsSession(rom: romURL, data: data)
+    : Emulator(rom: romURL, data: data)
+let player = PlayerDelegate(session: session)
 app.delegate = player
 app.setActivationPolicy(.regular)
 app.mainMenu = buildMenu(player)

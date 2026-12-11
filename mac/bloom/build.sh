@@ -1,11 +1,12 @@
 #!/bin/bash
 # Builds Bloom.app: the SwiftUI library (Bloom) and, inside it, the player
 # (Contents/Helpers/Bloom Player.app: Swift + Metal + AVAudioEngine over
-# PokeDaisy's engine, mGBA and melonDS, built for arm64 by core/build_core.sh).
+# PokeDaisy's engine, mGBA and melonDS, built for arm64 by core/build_core.sh,
+# and Azahar for 3DS games, libpk_n3ds.dylib from n3ds/, drawing through MoltenVK).
 #
 #   mac/bloom/build.sh [out dir]      default: <repo>/build/bloom
 #
-# Needs Xcode and CMake (brew install cmake).
+# Needs Xcode, CMake and Ninja (brew install cmake ninja).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -20,13 +21,24 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app ]; then
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 
+n3ds="$out/n3ds"
+
 git -C "$src" submodule update --init third_party/mgba third_party/melonds
+# Azahar (3DS): its git-lfs test data isn't needed.
+git -C "$src" -c filter.lfs.smudge= -c filter.lfs.process= -c filter.lfs.required=false \
+  submodule update --init --recursive third_party/azahar
 
 mkdir -p "$work"
 "$here/core/build_core.sh" "$core"
 
+cmake -S "$here/n3ds" -B "$n3ds" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 >/dev/null
+cmake --build "$n3ds" --target pk_n3ds
+moltenvk="$n3ds/externals/MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib"
+
 swiftc -O -target arm64-apple-macos14 -import-objc-header "$here/Player/Bridging.h" -I "$core/include" \
-  "$here"/Player/*.swift -L "$core" -lpkcore -lc++ -lz -o "$work/Bloom Player"
+  -I "$here/n3ds" "$here"/Player/*.swift -L "$core" -lpkcore -lc++ -lz -L "$n3ds" -lpk_n3ds \
+  -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$work/Bloom Player"
 swiftc -O -parse-as-library -target arm64-apple-macos14 "$here"/Sources/Bloom/*.swift -o "$work/Bloom"
 
 plist() { # name, executable, identifier, extra keys
@@ -64,10 +76,13 @@ plist Bloom Bloom app.bloom.Bloom "<key>CFBundleDocumentTypes</key><array><dict>
   </dict></array>" > "$app/Contents/Info.plist"
 
 cp "$work/Bloom Player" "$player/Contents/MacOS/Bloom Player"
+mkdir -p "$player/Contents/Frameworks"
+cp "$n3ds/libpk_n3ds.dylib" "$moltenvk" "$player/Contents/Frameworks/"
 plist "Bloom Player" "Bloom Player" app.bloom.Bloom.Player "" > "$player/Contents/Info.plist"
 cp "$src/LICENSE" "$app/Contents/Resources/LICENSE.txt"
 cp "$src/NOTICE" "$app/Contents/Resources/NOTICE.txt"
 
+codesign --force --sign - "$player/Contents/Frameworks/"*.dylib
 codesign --force --sign - "$player"
 codesign --force --sign - "$app"
 echo "built $app"

@@ -14,8 +14,7 @@ enum Platform: String, Codable, Hashable {
         }
     }
 
-    /// Whether Bloom Player runs it yet (3DS: Azahar comes next).
-    var playable: Bool { self != .n3ds && self != .unknown }
+    var playable: Bool { self != .unknown }
 }
 
 /// What the library shows of a ROM: the title and code from its cart header.
@@ -30,7 +29,7 @@ enum Cart {
 
     static func read(_ url: URL) -> CartInfo? {
         let platform = Platform.of(url)
-        guard platform.playable, let fh = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard platform != .unknown, platform != .n3ds, let fh = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? fh.close() }
         guard let head = try? fh.read(upToCount: 0x150), head.count >= 0x150 else { return nil }
         let b = [UInt8](head)

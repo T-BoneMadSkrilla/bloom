@@ -55,12 +55,6 @@ final class Launcher: ObservableObject {
             NSApp.activate(ignoringOtherApps: true)
             return
         }
-        guard game.platform.playable else {
-            failure = Failure(title: "3DS games aren't playable yet",
-                              message: "Bloom plays Game Boy, GBA and DS games so far. 3DS support (Azahar) is next.",
-                              log: Self.logDir)
-            return
-        }
         guard let player = Self.player else {
             failure = Failure(title: "Bloom's player is missing",
                               message: "Bloom Player wasn't found inside the app. Rebuild with mac/bloom/build.sh.",
@@ -118,6 +112,8 @@ final class Launcher: ObservableObject {
             switch status {
             case 0: why = nil
             case 2: why = "The game couldn't be opened, or its save couldn't be backed up."
+            case 3: why = "This 3DS game is encrypted. Bloom plays decrypted 3DS games only."
+            case 4: why = "The 3DS game stopped on its own. The log has the details."
             default: why = "The player exited with code \(status)."
             }
         }

@@ -1,9 +1,9 @@
 # Bloom
 
 Bloom is PokeDaisy ported to Apple silicon Macs: a SwiftUI game library (`mac/bloom/Sources/Bloom`) and a
-native player (`mac/bloom/Player`: Swift, Metal and AVAudioEngine) over PokeDaisy's own engine, mGBA for Game Boy,
-Game Boy Color and GBA games and melonDS for DS games, built for arm64 from the Android app's C/C++
-(`mac/bloom/core`).
+native player (`mac/bloom/Player`: Swift, Metal and AVAudioEngine) over PokeDaisy's own engines, built for arm64
+from the Android app's C/C++: mGBA for Game Boy, Game Boy Color and GBA games and melonDS for DS games
+(`mac/bloom/core`), and Azahar for 3DS games (`mac/bloom/n3ds`), drawing in Vulkan through MoltenVK onto Metal.
 
 **Based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com.** Bloom is a fork, not PokeDaisy, and PokeDaisy's
 author doesn't support it: report Bloom problems here, not upstream.
@@ -11,16 +11,17 @@ author doesn't support it: report Bloom problems here, not upstream.
 - A Mac with Apple silicon, macOS 14 or later.
 - Your own games, dumped from cartridges you own. Bloom includes no games, BIOS or game art.
 
-Build it with Xcode and CMake (`brew install cmake`):
+Build it with Xcode, CMake and Ninja (`brew install cmake ninja`):
 
     mac/bloom/build.sh
 
 That writes `build/bloom/Bloom.app`. Put your games in `~/Documents/pokemon` (or add a folder in Settings) and
-double-click one. A DS game shows both screens, one above the other; click the bottom one to touch it. Saves are
-backed up before each game starts (`~/Library/Application Support/Bloom/Data`).
+double-click one. DS and 3DS games show both screens, one above the other; click the bottom one to touch it. On a
+3DS game the arrow keys are the circle pad and I / J / K / L the D-pad. 3DS games must be decrypted: Bloom carries
+no console keys. Saves are backed up before each game starts (`~/Library/Application Support/Bloom/Data`).
 
-Not there yet: the companion (SwiftUI screens over PokeDaisy's Kotlin game logic), melonDS's recompiler for
-faster DS games, and 3DS games (Azahar). 3DS games already show in the library.
+Not there yet: the companion (SwiftUI screens over PokeDaisy's Kotlin game logic) and melonDS's recompiler for
+faster DS games.
 
 Everything below is PokeDaisy's own README.
 

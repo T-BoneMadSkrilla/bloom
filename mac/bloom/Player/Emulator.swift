@@ -12,9 +12,19 @@ enum GamePlatform: Int32 {
     case none = -1, gba = 0, gb = 1, nds = 2
 }
 
+/// What the window and its menus ask of a running game, whichever engine runs it.
+protocol GameSession: AnyObject {
+    var rom: URL { get }
+    var onStopped: (() -> Void)? { get set }
+    /// Finishes the save, closes the game and calls onStopped on the main thread.
+    func stop()
+    func saveState(_ done: @escaping (Bool) -> Void)
+    func loadState(_ done: @escaping (Bool) -> Void)
+}
+
 /// The game on its own thread: pk_api's calls all happen there, between frames. The main thread hands it keys, the
 /// stylus and commands, and takes the last picture.
-final class Emulator {
+final class Emulator: GameSession {
     let rom: URL
     let save: URL
     let state: URL

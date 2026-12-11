@@ -211,7 +211,11 @@ The app shows every license below in full under Settings > LICENSES.
   Copyright Citra Emulator Project and Azahar Emulator Project, GNU GPL 2.0 or later (used here under the
   GPL 3.0) - https://github.com/azahar-emu/azahar, with third_party/patches/azahar-pokedaisy.patch; its
   built-in console key blob is forced off (n3ds/src/main/cpp/CMakeLists.txt). Its externals that the build
-  links keep their own licenses, each on the LICENSES page.
+  links keep their own licenses, each on the LICENSES page. Bloom's Mac build links it as libpk_n3ds.dylib
+  (mac/bloom/n3ds, the key blob forced off there too).
+- MoltenVK (Bloom's Mac build, beside libpk_n3ds.dylib: Vulkan on Metal), Copyright The Brenwill Workshop Ltd.
+  and the Khronos Group, Apache License 2.0 (third_party/licenses/Apache-2.0.txt) -
+  https://github.com/KhronosGroup/MoltenVK
 - Builds made with a flag only, in no release so far: Dolphin (third_party/dolphin, Wii
   games, the wii module), Copyright Dolphin Emulator Project, GNU GPL 2.0 or later (used here under the GPL 3.0;
   its Externals under their own licenses, listed in its LICENSES folder) - https://github.com/dolphin-emu/dolphin,
