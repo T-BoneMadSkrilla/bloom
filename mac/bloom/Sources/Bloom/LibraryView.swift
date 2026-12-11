@@ -189,6 +189,7 @@ struct CoverImage: View {
         case .gbc: return Color(red: 0.45, green: 0.32, blue: 0.62)
         case .gba: return Color(red: 0.30, green: 0.32, blue: 0.62)
         case .nds: return Color(red: 0.55, green: 0.55, blue: 0.58)
+        case .n3ds: return Color(red: 0.62, green: 0.28, blue: 0.30)
         case .unknown: return Color(white: 0.4)
         }
     }

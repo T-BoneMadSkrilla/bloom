@@ -1,7 +1,7 @@
 import Foundation
 
 enum Platform: String, Codable, Hashable {
-    case gb = "GB", gbc = "GBC", gba = "GBA", nds = "DS", unknown = "?"
+    case gb = "GB", gbc = "GBC", gba = "GBA", nds = "DS", n3ds = "3DS", unknown = "?"
 
     static func of(_ url: URL) -> Platform {
         switch url.pathExtension.lowercased() {
@@ -9,9 +9,13 @@ enum Platform: String, Codable, Hashable {
         case "gbc": return .gbc
         case "gba": return .gba
         case "nds": return .nds
+        case "3ds", "cci": return .n3ds
         default: return .unknown
         }
     }
+
+    /// Whether Bloom Player runs it yet (3DS: Azahar comes next).
+    var playable: Bool { self != .n3ds && self != .unknown }
 }
 
 /// What the library shows of a ROM: the title and code from its cart header.
@@ -22,11 +26,11 @@ struct CartInfo: Codable, Hashable {
 }
 
 enum Cart {
-    static let extensions: Set<String> = ["gb", "gbc", "gba", "nds", "zip"]
+    static let extensions: Set<String> = ["gb", "gbc", "gba", "nds", "3ds", "cci"]
 
     static func read(_ url: URL) -> CartInfo? {
         let platform = Platform.of(url)
-        guard platform != .unknown, let fh = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard platform.playable, let fh = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? fh.close() }
         guard let head = try? fh.read(upToCount: 0x150), head.count >= 0x150 else { return nil }
         let b = [UInt8](head)
@@ -40,7 +44,7 @@ enum Cart {
             return CartInfo(title: ascii(b[0x134..<end]), code: "", platform: b[0x143] & 0x80 != 0 ? .gbc : .gb)
         case .nds:
             return CartInfo(title: ascii(b[0x00..<0x0C]), code: ascii(b[0x0C..<0x10]), platform: .nds)
-        case .unknown:
+        case .n3ds, .unknown:
             return nil
         }
     }

@@ -5,12 +5,9 @@ import SwiftUI
 /// The settings games launch with (Settings window).
 enum Pref {
     static let fullscreen = "fullscreen"
-    static let windowSize = "windowSize"
     static let dataPath = "dataPath"
 
-    static func registerDefaults() {
-        UserDefaults.standard.register(defaults: [windowSize: "1280x800"])
-    }
+    static func registerDefaults() {}
 
     static var defaultData: URL { Library.support.appendingPathComponent("Data", isDirectory: true) }
 
@@ -44,8 +41,8 @@ final class Launcher: ObservableObject {
         return u
     }()
 
-    /// The player: PokeDaisy's SDL host inside Bloom.app, its cores beside it, or BLOOM_PLAYER (a build's
-    /// pokedaisy-linux, with POCKET_CORE_DIR) when run outside a bundle.
+    /// The player: Bloom Player inside Bloom.app (PokeDaisy's engines in a Metal window), or BLOOM_PLAYER when run
+    /// outside a bundle.
     static var player: URL? {
         if let p = ProcessInfo.processInfo.environment["BLOOM_PLAYER"] { return URL(fileURLWithPath: p) }
         let u = Bundle.main.bundleURL
@@ -56,6 +53,12 @@ final class Launcher: ObservableObject {
     func play(_ game: Game, fullscreen: Bool? = nil) {
         guard running == nil else {
             NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        guard game.platform.playable else {
+            failure = Failure(title: "3DS games aren't playable yet",
+                              message: "Bloom plays Game Boy, GBA and DS games so far. 3DS support (Azahar) is next.",
+                              log: Self.logDir)
             return
         }
         guard let player = Self.player else {
@@ -69,11 +72,8 @@ final class Launcher: ObservableObject {
         try? FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
 
         var env = ProcessInfo.processInfo.environment
-        if fullscreen ?? d.bool(forKey: Pref.fullscreen) {
-            env["POCKET_FULLSCREEN"] = "1"
-        } else if let size = d.string(forKey: Pref.windowSize), !size.isEmpty {
-            env["POCKET_WINDOW"] = size
-        }
+        env["BLOOM_TITLE"] = game.title
+        if fullscreen ?? d.bool(forKey: Pref.fullscreen) { env["BLOOM_FULLSCREEN"] = "1" }
 
         let safe = game.title.replacingOccurrences(of: "/", with: "-")
         let log = Self.logDir.appendingPathComponent("\(safe).log")
@@ -82,7 +82,7 @@ final class Launcher: ObservableObject {
 
         let p = Process()
         p.executableURL = player
-        p.arguments = ["--data", data.path, game.url.path]
+        p.arguments = [game.url.path, "--data", data.path]
         p.environment = env
         p.currentDirectoryURL = data
         p.standardOutput = out
@@ -115,7 +115,11 @@ final class Launcher: ObservableObject {
         if reason == .uncaughtSignal {
             why = "The player crashed (signal \(status))."
         } else {
-            why = status == 0 ? nil : "The player exited with code \(status)."
+            switch status {
+            case 0: why = nil
+            case 2: why = "The game couldn't be opened, or its save couldn't be backed up."
+            default: why = "The player exited with code \(status)."
+            }
         }
         if let why {
             failure = Failure(title: "\(game.title) stopped", message: why, log: log)

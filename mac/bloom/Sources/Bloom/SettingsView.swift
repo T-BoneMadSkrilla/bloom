@@ -66,19 +66,11 @@ struct GeneralSettings: View {
 
 struct DisplaySettings: View {
     @AppStorage(Pref.fullscreen) private var fullscreen = false
-    @AppStorage(Pref.windowSize) private var windowSize = "1280x800"
 
     var body: some View {
         Form {
             Toggle("Start games in full screen", isOn: $fullscreen)
-            Picker("Window size", selection: $windowSize) {
-                Text("1024×768 (4:3)").tag("1024x768")
-                Text("1280×800 (16:10)").tag("1280x800")
-                Text("1280×720 (16:9)").tag("1280x720")
-                Text("1920×1080 (16:9)").tag("1920x1080")
-            }
-            .disabled(fullscreen)
-            Text("A wider window gives EXPAND room to draw the map past the game's edges. F11 switches full screen while a game runs. Changes apply the next time a game starts.")
+            Text("The game keeps its own shape at any window size, drawn sharp with Metal. A DS game shows both screens, one above the other. ⌃⌘F switches full screen while a game runs.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
@@ -88,15 +80,15 @@ struct DisplaySettings: View {
 struct ControlsSettings: View {
     private let keys: [(String, String)] = [
         ("D-pad", "Arrow keys"), ("A  B", "Z  X"), ("X  Y", "Tab  F"),
-        ("L  R", "Q  E"), ("L2  R2", "1  2"), ("Start  Select", "Return  Delete"),
-        ("Fast-forward (held)", "Space"), ("Rewind (held)", "R"),
-        ("Save / load state", "F2  F4"), ("Full screen", "F11"), ("Menu", "Escape"),
+        ("L  R", "Q  E"), ("Start  Select", "Return  Delete"),
+        ("Fast-forward (held)", "Space"), ("Save / load state", "⌘S  ⌘L"),
+        ("Full screen", "⌃⌘F"), ("Quit game", "⌘Q"),
     ]
 
     var body: some View {
         Form {
             Section("Controller") {
-                Text("Xbox, PlayStation and other controllers work as they connect. The game's X opens the companion, L3 the quick menu; START + SELECT (or Escape) opens the player's menu with save states, rewind and the companion's full settings.")
+                Text("Xbox, PlayStation and other controllers work as they connect: the right face button is the game's A, the bottom one B, Menu is START and Options SELECT. On a DS game, click or drag on the bottom screen to touch it.")
                     .foregroundStyle(.secondary)
             }
             Section("Keyboard") {
