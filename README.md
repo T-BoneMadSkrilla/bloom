@@ -16,8 +16,7 @@ Build it with Xcode, CMake, Ninja and JDK 17 (`brew install cmake ninja openjdk@
     mac/bloom/build.sh
 
 That writes `build/bloom/Bloom.app`. Put your games in `~/Documents/pokemon` (or add a folder in Settings) and
-double-click one. A DS game fills a 16:9 window: one screen big, the other a third its size beside it (S or a press of
-the left stick swaps them; click the touch screen to touch it). 3DS games show both screens, one above the other. On a
+double-click one. DS and 3DS games show both screens, one above the other; click the bottom one to touch it. On a
 3DS game the arrow keys are the circle pad and I / J / K / L the D-pad. 3DS games must be decrypted: Bloom carries
 no console keys. A controller (Xbox, PlayStation, Switch Pro or any MFi pad) works too: hold the right stick in to
 fast-forward. Saves are backed up before each game starts (`~/Library/Application Support/Bloom/Data`).
