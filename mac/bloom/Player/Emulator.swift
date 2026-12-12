@@ -52,6 +52,8 @@ final class Emulator: GameSession {
     private var arrangement = PkdsArrangement()
     private var field: [UInt32] = []
     private(set) var fieldSerial = 0
+    private var strip: [UInt32] = []
+    private var stripSerial = 0
 
     init(rom: URL, data: URL) {
         self.rom = rom
@@ -75,7 +77,7 @@ final class Emulator: GameSession {
         let opened = rom.path.withCString { r in save.path.withCString { s in pk_api_init(r, s) } }
         guard opened else { return false }
         platform = GamePlatform(rawValue: pk_api_platform()) ?? .none
-        if platform == .nds { pkds_reset() }
+        if platform == .nds { rom.path.withCString { pkds_reset($0) } }
         pk_api_set_audio_rate(Double(AudioOutput.rate))
         audio.start()
         let t = Thread { [weak self] in self?.loop() }
@@ -127,12 +129,15 @@ final class Emulator: GameSession {
         lock.unlock()
     }
 
-    /// Where the DS's screens go for the last picture, and the field held behind a page (if it changed since [serial]).
-    func takeDsLayout(fieldAfter serial: Int, _ useField: (UnsafeBufferPointer<UInt32>) -> Void) -> (PkdsArrangement, Int) {
+    /// Where the DS's screens go for the last picture, the field held behind a page (if it changed since [serial]) and
+    /// the top screen with the battle buttons (512x384, when the arrangement's [strip], if it changed since [stripAfter]).
+    func takeDsLayout(fieldAfter serial: Int, stripAfter: Int, _ useField: (UnsafeBufferPointer<UInt32>) -> Void,
+                      _ useStrip: (UnsafeBufferPointer<UInt32>) -> Void) -> (PkdsArrangement, Int, Int) {
         lock.lock()
         defer { lock.unlock() }
         if fieldSerial != serial, !field.isEmpty { field.withUnsafeBufferPointer { useField($0) } }
-        return (arrangement, fieldSerial)
+        if arrangement.strip, stripSerial != stripAfter, !strip.isEmpty { strip.withUnsafeBufferPointer { useStrip($0) } }
+        return (arrangement, fieldSerial, stripSerial)
     }
 
     /// The last picture, if it changed since [serial].
@@ -188,10 +193,12 @@ final class Emulator: GameSession {
         let frameTicks = Clock.ticks(seconds: 1 / hz)
         var deadline = mach_absolute_time()
         var frames = 0
+        var heldBefore: UInt32 = 0
         while true {
             lock.lock()
             var bits = keys
-            let go = running, pen = touch, queued = commands
+            let go = running, queued = commands
+            var pen = touch
             let ff = fastForward, mode = dsMode, manual = dsManualTouch
             if pulse.frames > 0 {
                 bits |= pulse.bits
@@ -202,6 +209,13 @@ final class Emulator: GameSession {
             guard go else { break }
             queued.forEach { $0() }
 
+            let pressed = bits & ~heldBefore
+            heldBefore = bits
+            if platform == .nds {
+                var down = false
+                var x: Int32 = 0, y: Int32 = 0
+                if pkds_battle_input(&bits, pressed, &down, &x, &y) { pen = (down, Int(x), Int(y)) }
+            }
             pk_api_set_keys(bits)
             if platform == .nds { pk_nds_touch(pen.down, Int32(pen.x), Int32(pen.y)) }
             pk_api_run_frame()
@@ -249,6 +263,11 @@ final class Emulator: GameSession {
                 if field.count != n { field = [UInt32](repeating: 0, count: n) }
                 field.withUnsafeMutableBufferPointer { $0.baseAddress!.update(from: top, count: n) }
                 fieldSerial &+= 1
+            }
+            if layout.strip, let pixels = pkds_strip_pixels() {
+                if strip.count != 512 * 384 { strip = [UInt32](repeating: 0, count: 512 * 384) }
+                strip.withUnsafeMutableBufferPointer { $0.baseAddress!.update(from: pixels, count: 512 * 384) }
+                stripSerial &+= 1
             }
             frameW = Int(PK_NDS_W)
             frameH = Int(PK_NDS_H) * 2

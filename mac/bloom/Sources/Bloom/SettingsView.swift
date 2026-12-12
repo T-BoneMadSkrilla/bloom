@@ -84,7 +84,7 @@ struct DisplaySettings: View {
                 }
                 Text(companionView == "panel"
                      ? "The companion slides in on the right while your buttons keep playing the game. Its padlock locks it beside the game. C, ⌘K or the controller's Xbox / Home button opens it."
-                     : "The companion opens in the middle, over the dimmed game, and your buttons work it: the D-pad moves, A picks, L and R change tabs, B goes back, START closes. C, ⌘K or the controller's Xbox / Home button opens it.")
+                     : "The companion opens in the middle, over the dimmed game (beside it when the window has room, as in full screen on a wide display), and your buttons work it: the D-pad moves, A picks, L and R change tabs, B goes back, START closes. C, ⌘K or the controller's Xbox / Home button opens it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("DS games") {
@@ -94,8 +94,11 @@ struct DisplaySettings: View {
                     Text("Large + small").tag(5)
                     Text("Picture in picture").tag(6)
                     Text("Stacked").tag(4)
+                    Text("Two windows").tag(7)
                 }
-                Text("One screen: the game fills the window, and its touch screen floats in when the game wants it (the X menu, a battle's bag and party, naming). T or LT brings it up yourself; G or RT steps to the next layout while you play. Click the touch screen to touch it.")
+                Text("One screen: the game fills the window, its touch screen floats in when the game wants it (the X menu, naming), and a battle's FIGHT, BAG, POKéMON and RUN sit over the game, picked with the D-pad and A. T or LT brings the touch screen up yourself. Two windows gives the touch screen a window of its own, for a second display. Drag the gap between two screens to make one bigger.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Every game starts in this layout. G or RT steps to the next one while you play, and that game keeps it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

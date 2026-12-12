@@ -15,7 +15,8 @@ final class GameView: MTKView, MTKViewDelegate {
     private let pipeline: MTLRenderPipelineState
     private var texture: MTLTexture?
     private var fieldTexture: MTLTexture?
-    private var serial = -1, fieldSerial = -1
+    private var stripTexture: MTLTexture?
+    private var serial = -1, fieldSerial = -1, stripSerial = -1
     private var keyboard: UInt32 = 0
     private var held = Set<UInt16>()
     private var fastForwarding = false
@@ -35,13 +36,25 @@ final class GameView: MTKView, MTKViewDelegate {
     var companionToggle: (() -> Void)?
     private var repeatAt: [CompanionButton: CFTimeInterval] = [:]
 
+    /// Bloom's own mode: the top screen fills this window, the touch screen gets one of its own (TouchWindow).
+    static let twoWindows: Int32 = 7
     static let dsModes: [(Int32, String)] = [
         (Int32(PKDS_ONE), "ONE SCREEN"), (Int32(PKDS_SIDE), "SIDE BY SIDE"), (Int32(PKDS_LARGE_SMALL), "LARGE + SMALL"),
-        (Int32(PKDS_PIP), "PICTURE IN PICTURE"), (Int32(PKDS_STACKED), "STACKED"),
+        (Int32(PKDS_PIP), "PICTURE IN PICTURE"), (Int32(PKDS_STACKED), "STACKED"), (twoWindows, "TWO WINDOWS"),
     ]
     static let prefs = UserDefaults(suiteName: "app.bloom.Bloom") ?? .standard
+    /// Settings' DS LAYOUT is where every game starts; G / RT keeps a game's own pick under this key.
+    private var gameLayoutKey: String { "dsLayout." + emulator.rom.deletingPathExtension().lastPathComponent }
+    private var touchWindow: TouchWindow?
 
-    private static let shader = """
+    // The split between two screens, dragged at the gap between them: the top screen's share of the stage's width
+    // (SIDE BY SIDE, LARGE + SMALL) or height (STACKED), per mode.
+    private static let splitRange: [Int32: ClosedRange<CGFloat>] = [
+        Int32(PKDS_SIDE): 0.25...0.75, Int32(PKDS_LARGE_SMALL): 0.55...0.85, Int32(PKDS_STACKED): 0.25...0.75,
+    ]
+    private var splitDragging = false
+
+    static let shader = """
     #include <metal_stdlib>
     using namespace metal;
     struct V { float4 pos [[position]]; float2 uv; };
@@ -70,7 +83,7 @@ final class GameView: MTKView, MTKViewDelegate {
     }
     """
 
-    private struct Uniforms {
+    struct Uniforms {
         var part: SIMD4<Float>
         var color: SIMD4<Float> = .zero
         var mode: Int32 = 0
@@ -78,7 +91,8 @@ final class GameView: MTKView, MTKViewDelegate {
 
     init(frame: CGRect, emulator: Emulator) {
         self.emulator = emulator
-        let saved = Self.prefs.object(forKey: "dsLayout") as? Int
+        let own = Self.prefs.object(forKey: "dsLayout." + emulator.rom.deletingPathExtension().lastPathComponent) as? Int
+        let saved = own ?? Self.prefs.object(forKey: "dsLayout") as? Int
         dsMode = Self.dsModes.first { Int($0.0) == saved }?.0 ?? Int32(PKDS_ONE)
         let device = MTLCreateSystemDefaultDevice()!
         queue = device.makeCommandQueue()!
@@ -97,7 +111,7 @@ final class GameView: MTKView, MTKViewDelegate {
         clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         preferredFramesPerSecond = 60
         delegate = self
-        emulator.setDsLayout(dsMode, manualTouch: false)
+        emulator.setDsLayout(Self.engineMode(dsMode), manualTouch: false)
 
         notice.font = .systemFont(ofSize: 15, weight: .bold)
         notice.textColor = .white
@@ -122,9 +136,13 @@ final class GameView: MTKView, MTKViewDelegate {
             texture = upload(pixels, w, h, into: texture)
         }
         if emulator.platform == .nds {
-            (layout, fieldSerial) = emulator.takeDsLayout(fieldAfter: fieldSerial) { pixels in
-                fieldTexture = upload(pixels, 256, 192, into: fieldTexture)
+            let taken: PkdsArrangement
+            (taken, fieldSerial, stripSerial) = emulator.takeDsLayout(fieldAfter: fieldSerial, stripAfter: stripSerial) {
+                fieldTexture = upload($0, 256, 192, into: fieldTexture)
+            } _: {
+                stripTexture = upload($0, 512, 384, into: stripTexture)
             }
+            layout = split(taken)
         }
         guard let pass = currentRenderPassDescriptor, let drawable = currentDrawable,
               let buffer = queue.makeCommandBuffer(),
@@ -236,29 +254,130 @@ final class GameView: MTKView, MTKViewDelegate {
             dim(110 / 255)
             frame(PkdsRect(x: a.top.x, y: a.top.y, w: a.top.w + a.touch.w, h: a.top.h))
         }
-        if a.top.w > 0 { quad(e, px(a.top), tex, part: Self.topPart) }
+        if a.strip, let stripTexture {
+            quad(e, px(a.top), stripTexture, part: SIMD4(0, 0, 1, 1))
+        } else if a.top.w > 0 {
+            quad(e, px(a.top), tex, part: Self.topPart)
+        }
         if a.touch.w > 0 {
             if a.top.w == 512 { frame(a.touch) }
             quad(e, px(a.touch), tex, part: Self.touchPart)
         }
     }
 
+    /// The game's picture's width over its height: a DS game's stage, else the frame's own.
+    var pictureAspect: CGFloat {
+        if emulator.platform == .nds { return 4 / 3 }
+        let (w, h) = emulator.frameSize
+        return w > 0 && h > 0 ? CGFloat(w) / CGFloat(h) : 3 / 2
+    }
+
     // MARK: DS LAYOUT and TOUCH SCREEN
+
+    /// TWO WINDOWS is the engine's TOP: the top screen alone in this window.
+    private static func engineMode(_ mode: Int32) -> Int32 { mode == twoWindows ? 1 : mode }
 
     private func stepDsLayout() {
         let i = Self.dsModes.firstIndex { $0.0 == dsMode } ?? 0
         let next = Self.dsModes[(i + 1) % Self.dsModes.count]
         dsMode = next.0
         manualTouch = false
-        Self.prefs.set(Int(dsMode), forKey: "dsLayout")
-        emulator.setDsLayout(dsMode, manualTouch: false)
+        Self.prefs.set(Int(dsMode), forKey: gameLayoutKey)
+        emulator.setDsLayout(Self.engineMode(dsMode), manualTouch: false)
+        syncTouchWindow()
         show(next.1)
     }
 
     private func toggleTouchScreen() {
+        if dsMode == Self.twoWindows {
+            touchWindow?.orderFrontRegardless()
+            return
+        }
         guard dsMode == Int32(PKDS_ONE) || dsMode == Int32(PKDS_PIP) else { return }
         manualTouch.toggle()
         emulator.setDsLayout(dsMode, manualTouch: manualTouch)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncTouchWindow()
+    }
+
+    private func syncTouchWindow() {
+        guard emulator.platform == .nds, window != nil else { return }
+        if dsMode == Self.twoWindows {
+            if touchWindow == nil { touchWindow = TouchWindow(emulator: emulator) }
+            touchWindow?.orderFront(nil)
+        } else {
+            touchWindow?.orderOut(nil)
+            touchWindow = nil
+        }
+    }
+
+    /// The share the player dragged the split to, else the layout's own.
+    private func splitShare(_ mode: Int32) -> CGFloat? {
+        guard let range = Self.splitRange[mode], let v = Self.prefs.object(forKey: "dsSplit.\(mode)") as? Double else {
+            return nil
+        }
+        return min(max(CGFloat(v), range.lowerBound), range.upperBound)
+    }
+
+    /// Two screens beside each other or stacked, at the dragged split: the top screen's share of the stage, both at
+    /// the DS's shape. A page the game opens over the field (modal) or the floating touch screen keep their own place.
+    private func split(_ a: PkdsArrangement) -> PkdsArrangement {
+        guard !a.floating, !a.modal, a.top.w > 0, a.touch.w > 0, let f = splitShare(dsMode) else { return a }
+        var out = a
+        if dsMode == Int32(PKDS_STACKED) {
+            let th = Int32((384 * f).rounded()), bh = 384 - th
+            let tw = th * 4 / 3, bw = bh * 4 / 3
+            out.top = PkdsRect(x: (512 - tw) / 2, y: 0, w: tw, h: th)
+            out.touch = PkdsRect(x: (512 - bw) / 2, y: th, w: bw, h: bh)
+        } else {
+            let tw = Int32((512 * f).rounded()), bw = 512 - tw
+            let th = tw * 3 / 4, bh = bw * 3 / 4
+            let ty = (384 - th) / 2
+            out.top = PkdsRect(x: 0, y: ty, w: tw, h: th)
+            // LARGE + SMALL keeps the small screen level with the large one's bottom, SIDE BY SIDE centres both.
+            let by = dsMode == Int32(PKDS_LARGE_SMALL) ? ty + th - bh : (384 - bh) / 2
+            out.touch = PkdsRect(x: tw, y: by, w: bw, h: bh)
+        }
+        return out
+    }
+
+    /// The gap between two screens, where the split is dragged (in stage pixels, with some room either side).
+    private func onSplit(_ p: CGPoint) -> Bool {
+        let a = layout
+        guard Self.splitRange[dsMode] != nil, !a.floating, !a.modal, a.top.w > 0, a.touch.w > 0 else { return false }
+        if dsMode == Int32(PKDS_STACKED) {
+            let y = CGFloat(a.top.y + a.top.h)
+            return abs(p.y - y) < 10 && p.x >= CGFloat(min(a.top.x, a.touch.x)) &&
+                p.x <= CGFloat(max(a.top.x + a.top.w, a.touch.x + a.touch.w))
+        }
+        let x = CGFloat(a.top.x + a.top.w)
+        return abs(p.x - x) < 10 && p.y >= CGFloat(min(a.top.y, a.touch.y)) &&
+            p.y <= CGFloat(max(a.top.y + a.top.h, a.touch.y + a.touch.h))
+    }
+
+    private func dragSplit(to p: CGPoint) {
+        guard let range = Self.splitRange[dsMode] else { return }
+        let f = dsMode == Int32(PKDS_STACKED) ? p.y / 384 : p.x / 512
+        Self.prefs.set(Double(min(max(f, range.lowerBound), range.upperBound)), forKey: "dsSplit.\(dsMode)")
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard emulator.platform == .nds else { return }
+        if onSplit(stagePoint(event)) {
+            (dsMode == Int32(PKDS_STACKED) ? NSCursor.resizeUpDown : NSCursor.resizeLeftRight).set()
+        } else {
+            NSCursor.arrow.set()
+        }
     }
 
     private func show(_ text: String) {
@@ -403,6 +522,10 @@ final class GameView: MTKView, MTKViewDelegate {
     override func mouseDown(with event: NSEvent) {
         guard emulator.platform == .nds else { return }
         let p = stagePoint(event)
+        if onSplit(p) {
+            splitDragging = true
+            return
+        }
         var x: Int32 = 0, y: Int32 = 0
         if !pkds_pen(layout, Int32(p.x), Int32(p.y), &x, &y), layout.floating {
             // A tap on the dim beside the floating touch screen closes it: the one brought up by hand, else the
@@ -417,8 +540,18 @@ final class GameView: MTKView, MTKViewDelegate {
         stylus(event, down: true)
     }
 
-    override func mouseDragged(with event: NSEvent) { stylus(event, down: true) }
-    override func mouseUp(with event: NSEvent) { stylus(event, down: false) }
+    override func mouseDragged(with event: NSEvent) {
+        if splitDragging { return dragSplit(to: stagePoint(event)) }
+        stylus(event, down: true)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if splitDragging {
+            splitDragging = false
+            return
+        }
+        stylus(event, down: false)
+    }
 
     private func stagePoint(_ event: NSEvent) -> CGPoint {
         let p = convert(event.locationInWindow, from: nil)

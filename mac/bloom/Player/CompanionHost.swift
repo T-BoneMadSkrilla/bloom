@@ -3,8 +3,8 @@ import SwiftUI
 
 /// The game's window on one screen, PokeDaisy's single-screen handheld (docs/manual/devices.md): the game, and the
 /// companion over it. COMPANION VIEW picks how: WINDOW (the default) opens it in the middle over the dimmed game, with
-/// the buttons; SIDE PANEL slides it in on the right, where its padlock locks it beside the game, the buttons staying
-/// with the game.
+/// the buttons (beside the game instead when the window has room for both); SIDE PANEL slides it in on the right, where
+/// its padlock locks it beside the game, the buttons staying with the game.
 @MainActor
 final class CompanionHost: NSView {
     let game: GameView
@@ -114,8 +114,17 @@ final class CompanionHost: NSView {
         } else {
             game.frame = b
         }
+        // A window wide enough for the game and the companion side by side (full screen on a wide display): WINDOW
+        // opens it as a third pane beside the picture, the game moved over rather than covered.
+        let room = b.width - b.height * game.pictureAspect
         if panel {
             hosting.frame = CGRect(x: b.width - pw, y: 0, width: pw, height: b.height)
+            hosting.layer?.cornerRadius = 0
+            dim.isHidden = true
+        } else if isOpen, room >= Self.panelWidth * 0.8 {
+            let paneWidth = min(room, Self.panelWidth * 1.25)
+            game.frame = CGRect(x: 0, y: 0, width: b.width - paneWidth, height: b.height)
+            hosting.frame = CGRect(x: b.width - paneWidth, y: 0, width: paneWidth, height: b.height)
             hosting.layer?.cornerRadius = 0
             dim.isHidden = true
         } else {

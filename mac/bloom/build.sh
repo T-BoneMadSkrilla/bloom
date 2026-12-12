@@ -43,14 +43,27 @@ fi
 (cd "$src" && ./gradlew --configure-on-demand -q :shared:linkReleaseFrameworkMacosArm64)
 kotlin="$src/shared/build/bin/macosArm64/releaseFramework"
 
-# DS LAYOUT's decisions: the Linux DS core's layout.cpp behind a small C bridge.
-for f in "$here/Player/DsLayout.cpp" "$src/linux/libretro-ds/layout.cpp"; do
-  clang++ -std=c++17 -O2 -target arm64-apple-macos14 -c "$f" -I "$src/linux/libretro-ds" \
-    -I "$src/shared/src/commonMain/cpp/nds" -I "$src/3ds/core" -I "$core/include" -o "$work/$(basename "$f" .cpp).o"
+# DS LAYOUT's decisions and ONE SCREEN's battle buttons: the Linux DS core's layout.cpp and battle strip behind a small C
+# bridge, with what they draw with (3ds/core, the DS companion's readers and its data, generated from the Kotlin).
+ds="$work/ds"
+rm -rf "$ds"
+mkdir -p "$ds"
+python3 "$src/linux/dsperate/gen_data.py" --output "$ds/data_gen.h"
+inc=(-I "$ds" -I "$src/linux/libretro-ds" -I "$src/linux/dsperate" -I "$src/shared/src/commonMain/cpp/nds" -I "$src/3ds/core"
+  -I "$core/include")
+for f in "$here/Player/DsLayout.cpp" "$src"/linux/libretro-ds/{layout,battle_strip,battle_style}.cpp \
+  "$src"/linux/dsperate/{companion,map_art}.cpp; do
+  clang++ -std=c++17 -O2 -target arm64-apple-macos14 -Wno-deprecated-declarations -c "$f" "${inc[@]}" \
+    -o "$ds/$(basename "$f" .cpp).o"
 done
+for f in "$src"/3ds/core/*.c; do
+  clang -O2 -target arm64-apple-macos14 -c "$f" -I "$src/3ds/core" -o "$ds/pd_$(basename "$f" .c).o"
+done
+rm -f "$work/libbloomds.a"
+ar rcs "$work/libbloomds.a" "$ds"/*.o
 
 swiftc -O -target arm64-apple-macos14 -import-objc-header "$here/Player/Bridging.h" -I "$core/include" \
-  "$work/DsLayout.o" "$work/layout.o" \
+  -L "$work" -lbloomds \
   -I "$here/n3ds" -F "$kotlin" "$here"/Player/*.swift -L "$core" -lpkcore -lc++ -lz -L "$n3ds" -lpk_n3ds \
   -framework BloomShared \
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$work/Bloom Player"
