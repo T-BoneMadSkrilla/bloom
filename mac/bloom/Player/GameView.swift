@@ -10,7 +10,10 @@ final class GameView: MTKView, MTKViewDelegate {
     private let pipeline: MTLRenderPipelineState
     private var texture: MTLTexture?
     private var serial = -1
-    private var picture = CGRect.zero         // where the game is drawn, in view points (bottom-left origin)
+    private var picture = CGRect.zero         // the DS's touch screen, in view points (bottom-left origin)
+    private var topPicture = CGRect.zero      // the DS's top screen
+    private var bottomBig = false             // the DS's touch screen is the big one
+    private var swapHeld = false
     private var keyboard: UInt32 = 0
     private var held = Set<UInt16>()
     private var fastForwarding = false
@@ -19,12 +22,12 @@ final class GameView: MTKView, MTKViewDelegate {
     #include <metal_stdlib>
     using namespace metal;
     struct V { float4 pos [[position]]; float2 uv; };
-    vertex V vmain(uint vid [[vertex_id]]) {
+    vertex V vmain(uint vid [[vertex_id]], constant float4 &part [[buffer(0)]]) {
         float2 p[4] = { float2(-1, -1), float2(1, -1), float2(-1, 1), float2(1, 1) };
         float2 t[4] = { float2(0, 1), float2(1, 1), float2(0, 0), float2(1, 0) };
         V o;
         o.pos = float4(p[vid], 0, 1);
-        o.uv = t[vid];
+        o.uv = part.xy + t[vid] * part.zw;
         return o;
     }
     fragment float4 fmain(V in [[stage_in]], texture2d<float> tex [[texture(0)]]) {
@@ -58,6 +61,9 @@ final class GameView: MTKView, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         emulator.setKeys(keyboard | Self.controllerKeys())
+        let swap = Pad.current?.leftThumbstickButton?.isPressed == true
+        if swap && !swapHeld { swapScreens() }
+        swapHeld = swap
         let ff = held.contains(Self.fastForwardKey) || Pad.fastForward
         if ff != fastForwarding {
             fastForwarding = ff
@@ -76,22 +82,57 @@ final class GameView: MTKView, MTKViewDelegate {
               let buffer = queue.makeCommandBuffer(),
               let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         if let texture {
-            let size = drawableSize
-            let scale = min(size.width / CGFloat(texture.width), size.height / CGFloat(texture.height))
-            let w = CGFloat(texture.width) * scale, h = CGFloat(texture.height) * scale
-            let x = (size.width - w) / 2, y = (size.height - h) / 2
-            encoder.setViewport(MTLViewport(originX: Double(x), originY: Double(y), width: Double(w), height: Double(h),
-                                            znear: 0, zfar: 1))
-            let ratio = bounds.width / max(size.width, 1)
-            picture = CGRect(x: x * ratio, y: y * ratio, width: w * ratio, height: h * ratio)
             encoder.setRenderPipelineState(pipeline)
             encoder.setFragmentTexture(texture, index: 0)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            let size = drawableSize
+            func draw(_ r: CGRect, part: SIMD4<Float>) {
+                encoder.setViewport(MTLViewport(originX: Double(r.minX), originY: Double(r.minY),
+                                                width: Double(r.width), height: Double(r.height), znear: 0, zfar: 1))
+                var part = part
+                encoder.setVertexBytes(&part, length: MemoryLayout<SIMD4<Float>>.size, index: 0)
+                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            }
+            if emulator.platform == .nds {
+                let (top, bottom) = dsLayout(size)
+                draw(top, part: SIMD4(0, 0, 1, 0.5))
+                draw(bottom, part: SIMD4(0, 0.5, 1, 0.5))
+                picture = toPoints(bottom, size)
+                topPicture = toPoints(top, size)
+            } else {
+                let scale = min(size.width / CGFloat(texture.width), size.height / CGFloat(texture.height))
+                let w = CGFloat(texture.width) * scale, h = CGFloat(texture.height) * scale
+                draw(CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h),
+                     part: SIMD4(0, 0, 1, 1))
+            }
         }
         encoder.endEncoding()
         buffer.present(drawable)
         buffer.commit()
     }
+
+    // MARK: the DS's two screens
+
+    /// One screen big at full height, the other a third its size beside it: 4:3 plus a third of 4:3 is 16:9, so a
+    /// widescreen window is filled. The small one sits at the corner it has on the DS (bottom screen low, top high).
+    /// Rects in drawable pixels, top-left origin, (top screen, bottom screen).
+    private func dsLayout(_ size: CGSize) -> (CGRect, CGRect) {
+        let u = min(size.width / (256 * 4 / 3), size.height / 192)
+        let big = CGSize(width: 256 * u, height: 192 * u), small = CGSize(width: big.width / 3, height: big.height / 3)
+        let ox = ((size.width - big.width - small.width) / 2).rounded(), oy = ((size.height - big.height) / 2).rounded()
+        let main = CGRect(origin: CGPoint(x: ox, y: oy), size: big)
+        if bottomBig {
+            return (CGRect(origin: CGPoint(x: ox + big.width, y: oy), size: small), main)
+        }
+        return (main, CGRect(origin: CGPoint(x: ox + big.width, y: oy + big.height - small.height), size: small))
+    }
+
+    private func toPoints(_ r: CGRect, _ size: CGSize) -> CGRect {
+        let ratio = bounds.width / max(size.width, 1)
+        return CGRect(x: r.minX * ratio, y: (size.height - r.maxY) * ratio, width: r.width * ratio,
+                      height: r.height * ratio)
+    }
+
+    func swapScreens() { bottomBig.toggle() }
 
     // MARK: keyboard
 
@@ -105,10 +146,12 @@ final class GameView: MTKView, MTKViewDelegate {
         48: Key.x, 3: Key.y,                        // Tab, F
     ]
     private static let fastForwardKey: UInt16 = 49  // Space
+    private static let swapKey: UInt16 = 1          // S: the DS's big screen
 
     override func keyDown(with event: NSEvent) {
         if event.modifierFlags.contains(.command) { return super.keyDown(with: event) }
         if event.isARepeat { return }
+        if event.keyCode == Self.swapKey { return swapScreens() }
         held.insert(event.keyCode)
         updateKeys()
     }
@@ -148,16 +191,21 @@ final class GameView: MTKView, MTKViewDelegate {
 
     // MARK: the DS stylus
 
-    override func mouseDown(with event: NSEvent) { stylus(event, down: true) }
+    override func mouseDown(with event: NSEvent) {
+        if emulator.platform == .nds, bottomBig, topPicture.contains(convert(event.locationInWindow, from: nil)) {
+            return swapScreens()
+        }
+        stylus(event, down: true)
+    }
     override func mouseDragged(with event: NSEvent) { stylus(event, down: true) }
     override func mouseUp(with event: NSEvent) { stylus(event, down: false) }
 
     private func stylus(_ event: NSEvent, down: Bool) {
         guard emulator.platform == .nds, picture.width > 0 else { return }
         let p = convert(event.locationInWindow, from: nil)
-        // The bottom screen is the picture's lower half; DS y runs down from its top.
+        // DS y runs down from the screen's top.
         let x = (p.x - picture.minX) / picture.width * 256
-        let y = (picture.minY + picture.height / 2 - p.y) / (picture.height / 2) * 192
+        let y = (picture.maxY - p.y) / picture.height * 192
         let inside = x >= 0 && x < 256 && y >= 0 && y < 192
         emulator.setTouch(down: down && inside, x: Int(x), y: Int(y))
     }

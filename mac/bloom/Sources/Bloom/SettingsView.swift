@@ -82,7 +82,7 @@ struct ControlsSettings: View {
         ("D-pad", "Arrow keys"), ("A  B", "Z  X"), ("X  Y", "Tab  F"),
         ("L  R", "Q  E"), ("Start  Select", "Return  Delete"),
         ("Fast-forward (held)", "Space"), ("Save / load state", "⌘S  ⌘L"),
-        ("Full screen", "⌃⌘F"), ("Companion", "⌘K"), ("Quit game", "⌘Q"),
+        ("DS: swap the big screen", "S  (controller: left stick press)"), ("Full screen", "⌃⌘F"), ("Companion", "⌘K"), ("Quit game", "⌘Q"),
         ("3DS: circle pad", "Arrow keys"), ("3DS: D-pad", "I  J  K  L"),
         ("3DS: ZL  ZR  HOME", "1  2  H"),
         ("Controller: A  B", "B  A (right and bottom buttons)"), ("Controller: X  Y", "Y  X"),

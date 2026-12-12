@@ -108,7 +108,7 @@ final class PlayerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func startSize() -> (CGFloat, CGFloat) {
         if emulator is N3dsSession { return (800, 960) }   // 400x240 over 320x240, twice
         switch emulator.rom.pathExtension.lowercased() {
-        case "nds": return (512, 768)
+        case "nds": return (1024, 576)  // 16:9: one screen big, the other beside it
         case "gb", "gbc": return (640, 576)
         default: return (960, 640)
         }
