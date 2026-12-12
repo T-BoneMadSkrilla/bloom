@@ -65,6 +65,7 @@ plist() { # name, executable, identifier, extra keys
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>NSHumanReadableCopyright</key><string>Free software under the GNU GPL v3. Based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com</string>
   $4
 </dict>
@@ -80,13 +81,24 @@ plist Bloom Bloom app.bloom.Bloom "<key>CFBundleDocumentTypes</key><array><dict>
     <key>CFBundleTypeName</key><string>Game ROM</string>
     <key>CFBundleTypeRole</key><string>Viewer</string>
     <key>LSHandlerRank</key><string>Alternate</string>
-    <key>CFBundleTypeExtensions</key><array><string>gb</string><string>gbc</string><string>gba</string><string>nds</string></array>
+    <key>CFBundleTypeExtensions</key><array><string>gb</string><string>gbc</string><string>gba</string><string>nds</string><string>3ds</string><string>cci</string></array>
   </dict></array>" > "$app/Contents/Info.plist"
 
 cp "$work/Bloom Player" "$player/Contents/MacOS/Bloom Player"
 mkdir -p "$player/Contents/Frameworks"
 cp "$n3ds/libpk_n3ds.dylib" "$moltenvk" "$player/Contents/Frameworks/"
 plist "Bloom Player" "Bloom Player" app.bloom.Bloom.Player "" > "$player/Contents/Info.plist"
+
+iconset="$work/AppIcon.iconset"
+rm -rf "$iconset" && mkdir -p "$iconset"
+for s in 16 32 128 256 512; do
+  sips -z $s $s "$here/Resources/AppIcon.png" --out "$iconset/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s * 2)) $((s * 2)) "$here/Resources/AppIcon.png" --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$work/AppIcon.icns"
+cp "$work/AppIcon.icns" "$app/Contents/Resources/"
+cp "$work/AppIcon.icns" "$player/Contents/Resources/"
+
 cp "$src/LICENSE" "$app/Contents/Resources/LICENSE.txt"
 cp "$src/NOTICE" "$app/Contents/Resources/NOTICE.txt"
 
