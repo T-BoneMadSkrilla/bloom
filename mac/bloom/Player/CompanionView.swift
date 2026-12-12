@@ -1,54 +1,53 @@
 import SwiftUI
 
-/// The companion beside the game: PokeDaisy's PARTY, BATTLE and BAG, read live by its Kotlin game logic.
+/// The companion over or beside the game: PokeDaisy's PARTY, BATTLE and BAG, read live by its Kotlin game logic.
 struct CompanionView: View {
     @ObservedObject var model: CompanionModel
-    @State private var tab = Tab.party
-    @State private var followBattle = true
-    @State private var picked: Mon?
-
-    enum Tab: String, CaseIterable, Identifiable {
-        case party = "PARTY", battle = "BATTLE", bag = "BAG"
-        var id: String { rawValue }
-    }
 
     var body: some View {
         let s = model.snapshot
         VStack(spacing: 0) {
             header(s)
-            Picker("", selection: $tab) {
-                ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
-            Divider()
-            Group {
-                if let notice = notice(s) {
-                    Spacer()
-                    Text(notice).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
-                    Spacer()
-                } else {
-                    switch tab {
-                    case .party: PartyList(model: model, party: s.party, picked: $picked)
-                    case .battle: BattlePane(model: model, snapshot: s)
-                    case .bag: BagList(items: s.items)
+            if let mon = model.picked {
+                Divider()
+                MonDetail(model: model, mon: mon)
+            } else {
+                Picker("", selection: $model.tab) {
+                    ForEach(CompanionModel.Tab.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+                Divider()
+                Group {
+                    if let notice = notice(s) {
+                        Spacer()
+                        Text(notice).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
+                        Spacer()
+                    } else {
+                        switch model.tab {
+                        case .party: PartyList(model: model, party: s.party)
+                        case .battle: BattlePane(model: model, snapshot: s)
+                        case .bag: BagList(model: model, items: s.items)
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .onChange(of: s.inBattle) { _, battling in
-            guard followBattle else { return }
-            tab = battling ? .battle : (tab == .battle ? .party : tab)
-        }
-        .sheet(item: $picked) { MonDetail(model: model, mon: $0) }
     }
 
     private func header(_ s: Snapshot) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center, spacing: 10) {
+            if model.isPanel {
+                Button { model.toggleLock?() } label: {
+                    Image(systemName: model.panelLocked ? "lock.fill" : "lock.open")
+                }
+                .buttonStyle(.borderless)
+                .help(model.panelLocked ? "Let the panel slide over the game" : "Lock the panel beside the game")
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.game ?? "Reading the game…").font(.headline)
                 if !s.location.isEmpty { Text(s.location).font(.subheadline).foregroundStyle(.secondary) }
@@ -56,6 +55,12 @@ struct CompanionView: View {
             Spacer()
             if let money = s.money {
                 Text("₽\(money.formatted())").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            if !model.panelLocked {
+                Button { model.close?() } label: { Image(systemName: "xmark.circle.fill").font(.title3) }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .help("Close (C)")
             }
         }
         .padding(12)
@@ -78,22 +83,35 @@ extension Mon: Identifiable {
 private struct PartyList: View {
     @ObservedObject var model: CompanionModel
     let party: [Mon]
-    @Binding var picked: Mon?
 
     var body: some View {
         if party.isEmpty {
             Text("No Pokémon in the party yet.").foregroundStyle(.secondary).frame(maxHeight: .infinity)
         } else {
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(Array(party.enumerated()), id: \.offset) { _, m in
-                        Button { picked = m } label: { MonRow(model: model, mon: m) }
-                            .buttonStyle(.plain)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(Array(party.enumerated()), id: \.offset) { i, m in
+                            Button { model.cursor = i; model.picked = m } label: { MonRow(model: model, mon: m) }
+                                .buttonStyle(.plain)
+                                .overlay(Cursor(on: i == model.cursor))
+                                .id(i)
+                        }
                     }
+                    .padding(12)
                 }
-                .padding(12)
+                .onChange(of: model.cursor) { _, i in withAnimation { scroll.scrollTo(i) } }
             }
         }
+    }
+}
+
+/// Where the buttons are, in a list.
+private struct Cursor: View {
+    let on: Bool
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 10).stroke(on ? Color.accentColor : .clear, lineWidth: 2)
     }
 }
 
@@ -131,9 +149,9 @@ struct MonRow: View {
 private struct MonDetail: View {
     @ObservedObject var model: CompanionModel
     let mon: Mon
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 MonIcon(image: model.icon(mon), size: 56)
@@ -153,11 +171,11 @@ private struct MonDetail: View {
             MatchupLists(mon: mon)
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Back") { model.picked = nil }
             }
         }
-        .padding(20)
-        .frame(width: 380)
+        .padding(16)
+        }
     }
 }
 
@@ -261,6 +279,7 @@ private struct MoveRow: View {
 // MARK: BAG
 
 private struct BagList: View {
+    @ObservedObject var model: CompanionModel
     let items: [Item]
     private static let pockets = ["ITEMS", "POKé BALLS", "TMs & HMs", "BERRIES", "KEY ITEMS", "MEDICINE", "MAIL",
                                   "BATTLE ITEMS", "MEGA STONES"]
@@ -269,18 +288,26 @@ private struct BagList: View {
         if items.isEmpty {
             Text("The bag is empty.").foregroundStyle(.secondary).frame(maxHeight: .infinity)
         } else {
-            List {
-                ForEach(Dictionary(grouping: items, by: \.pocket).keys.sorted(), id: \.self) { pocket in
-                    Section(pocket < Self.pockets.count ? Self.pockets[pocket] : "OTHER") {
-                        ForEach(items.filter { $0.pocket == pocket }, id: \.self) { item in
-                            HStack {
-                                Text(item.name)
-                                Spacer()
-                                if item.qty > 1 { Text("×\(item.qty)").monospacedDigit().foregroundStyle(.secondary) }
+            // The cursor counts the items in the order shown (pocket by pocket), as model.rowCount does.
+            let rows = items.enumerated().sorted { ($0.element.pocket, $0.offset) < ($1.element.pocket, $1.offset) }
+            ScrollViewReader { scroll in
+                List {
+                    ForEach(Dictionary(grouping: rows.indices, by: { rows[$0].element.pocket }).keys.sorted(), id: \.self) { pocket in
+                        Section(pocket < Self.pockets.count ? Self.pockets[pocket] : "OTHER") {
+                            ForEach(rows.indices.filter { rows[$0].element.pocket == pocket }, id: \.self) { i in
+                                let item = rows[i].element
+                                HStack {
+                                    Text(item.name)
+                                    Spacer()
+                                    if item.qty > 1 { Text("×\(item.qty)").monospacedDigit().foregroundStyle(.secondary) }
+                                }
+                                .listRowBackground(i == model.cursor ? Color.accentColor.opacity(0.25) : Color.clear)
+                                .id(i)
                             }
                         }
                     }
                 }
+                .onChange(of: model.cursor) { _, i in withAnimation { scroll.scrollTo(i) } }
             }
         }
     }

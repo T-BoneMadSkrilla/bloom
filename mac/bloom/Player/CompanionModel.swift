@@ -102,10 +102,64 @@ final class CompanionModel: ObservableObject {
     @Published private(set) var snapshot = Snapshot(error: "Starting…")
     @Published private(set) var icons: [Int: NSImage] = [:]
 
+    // What's open, so the buttons can move it as well as the mouse.
+    enum Tab: String, CaseIterable, Identifiable {
+        case party = "PARTY", battle = "BATTLE", bag = "BAG"
+        var id: String { rawValue }
+    }
+    @Published var tab = Tab.party
+    @Published var cursor = 0
+    @Published var picked: Mon?
+    /// Closes the companion (B with nothing left to go back from, or START).
+    var close: (() -> Void)?
+    /// The side panel's padlock: locked beside the game, or sliding over it.
+    @Published var isPanel = false
+    @Published var panelLocked = false
+    var toggleLock: (() -> Void)?
+
     private let queue = DispatchQueue(label: "Bloom companion", qos: .utility)
     private var timer: Timer?
     private var busy = false
     private var asked = Set<Int>()
+
+    /// The rows the cursor moves over on the open tab.
+    var rowCount: Int {
+        switch tab {
+        case .party: return snapshot.party.count
+        case .bag: return snapshot.items.count
+        case .battle: return 0
+        }
+    }
+
+    /// The window's buttons, the way the game's own menus work them: the D-pad moves, A picks, L / R change tabs,
+    /// B goes back and then closes, START closes.
+    func press(_ button: CompanionButton) {
+        switch button {
+        case .up: cursor = max(cursor - 1, 0)
+        case .down: cursor = min(cursor + 1, max(rowCount - 1, 0))
+        case .l, .left, .r, .right:
+            guard picked == nil else { return }
+            let all = Tab.allCases, i = all.firstIndex(of: tab) ?? 0
+            let step = button == .l || button == .left ? -1 : 1
+            tab = all[(i + step + all.count) % all.count]
+            cursor = 0
+        case .a:
+            if tab == .party, picked == nil, snapshot.party.indices.contains(cursor) { picked = snapshot.party[cursor] }
+        case .b:
+            if picked != nil { picked = nil } else { close?() }
+        case .start:
+            picked = nil
+            close?()
+        }
+    }
+
+    /// The battle's start and end move the companion to BATTLE and back.
+    private func follow(_ was: Snapshot, _ now: Snapshot) {
+        guard was.inBattle != now.inBattle else { return }
+        if now.inBattle { tab = .battle } else if tab == .battle { tab = .party }
+        cursor = 0
+        picked = nil
+    }
 
     func start() {
         BloomCompanion.shared.install(reads: GameReads())
@@ -132,7 +186,9 @@ final class CompanionModel: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.busy = false
+                self.follow(self.snapshot, snap)
                 self.snapshot = snap
+                self.cursor = min(self.cursor, max(self.rowCount - 1, 0))
                 self.fetchIcons(snap)
             }
         }

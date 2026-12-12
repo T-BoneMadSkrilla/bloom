@@ -66,12 +66,38 @@ struct GeneralSettings: View {
 
 struct DisplaySettings: View {
     @AppStorage(Pref.fullscreen) private var fullscreen = false
+    // Read by the player (Player/CompanionHost.swift, Player/GameView.swift) from Bloom's own settings.
+    @AppStorage("companionView") private var companionView = "window"
+    @AppStorage("dsLayout") private var dsLayout = 0
 
     var body: some View {
         Form {
-            Toggle("Start games in full screen", isOn: $fullscreen)
-            Text("The game keeps its own shape at any window size, drawn sharp with Metal. A DS game shows both screens, one above the other. ⌃⌘F switches full screen while a game runs.")
-                .font(.caption).foregroundStyle(.secondary)
+            Section {
+                Toggle("Start games in full screen", isOn: $fullscreen)
+                Text("The game keeps its own shape at any window size, drawn sharp with Metal. ⌃⌘F switches full screen while a game runs.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Companion") {
+                Picker("Companion view", selection: $companionView) {
+                    Text("Window").tag("window")
+                    Text("Side panel").tag("panel")
+                }
+                Text(companionView == "panel"
+                     ? "The companion slides in on the right while your buttons keep playing the game. Its padlock locks it beside the game. C, ⌘K or the controller's Xbox / Home button opens it."
+                     : "The companion opens in the middle, over the dimmed game, and your buttons work it: the D-pad moves, A picks, L and R change tabs, B goes back, START closes. C, ⌘K or the controller's Xbox / Home button opens it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("DS games") {
+                Picker("DS layout", selection: $dsLayout) {
+                    Text("One screen").tag(0)
+                    Text("Side by side").tag(3)
+                    Text("Large + small").tag(5)
+                    Text("Picture in picture").tag(6)
+                    Text("Stacked").tag(4)
+                }
+                Text("One screen: the game fills the window, and its touch screen floats in when the game wants it (the X menu, a battle's bag and party, naming). T or LT brings it up yourself; G or RT steps to the next layout while you play. Click the touch screen to touch it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }
@@ -82,11 +108,13 @@ struct ControlsSettings: View {
         ("D-pad", "Arrow keys"), ("A  B", "Z  X"), ("X  Y", "Tab  F"),
         ("L  R", "Q  E"), ("Start  Select", "Return  Delete"),
         ("Fast-forward (held)", "Space"), ("Save / load state", "⌘S  ⌘L"),
-        ("Full screen", "⌃⌘F"), ("Companion", "⌘K"), ("Quit game", "⌘Q"),
+        ("Full screen", "⌃⌘F"), ("Companion", "C  or  ⌘K"), ("Quit game", "⌘Q"),
+        ("DS: touch screen, next layout", "T  G"),
         ("3DS: circle pad", "Arrow keys"), ("3DS: D-pad", "I  J  K  L"),
         ("3DS: ZL  ZR  HOME", "1  2  H"),
         ("Controller: A  B", "B  A (right and bottom buttons)"), ("Controller: X  Y", "Y  X"),
         ("Controller: Start  Select", "Menu  View"), ("Controller: fast-forward", "Right stick press"),
+        ("Controller: companion", "Xbox button"), ("Controller: DS touch screen, next layout", "LT  RT"),
         ("Controller: 3DS circle pad, HOME", "Left stick, Xbox button"),
     ]
 

@@ -43,7 +43,14 @@ fi
 (cd "$src" && ./gradlew --configure-on-demand -q :shared:linkReleaseFrameworkMacosArm64)
 kotlin="$src/shared/build/bin/macosArm64/releaseFramework"
 
+# DS LAYOUT's decisions: the Linux DS core's layout.cpp behind a small C bridge.
+for f in "$here/Player/DsLayout.cpp" "$src/linux/libretro-ds/layout.cpp"; do
+  clang++ -std=c++17 -O2 -target arm64-apple-macos14 -c "$f" -I "$src/linux/libretro-ds" \
+    -I "$src/shared/src/commonMain/cpp/nds" -I "$src/3ds/core" -I "$core/include" -o "$work/$(basename "$f" .cpp).o"
+done
+
 swiftc -O -target arm64-apple-macos14 -import-objc-header "$here/Player/Bridging.h" -I "$core/include" \
+  "$work/DsLayout.o" "$work/layout.o" \
   -I "$here/n3ds" -F "$kotlin" "$here"/Player/*.swift -L "$core" -lpkcore -lc++ -lz -L "$n3ds" -lpk_n3ds \
   -framework BloomShared \
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$work/Bloom Player"

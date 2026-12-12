@@ -16,12 +16,17 @@ Build it with Xcode, CMake, Ninja and JDK 17 (`brew install cmake ninja openjdk@
     mac/bloom/build.sh
 
 That writes `build/bloom/Bloom.app`. Put your games in `~/Documents/pokemon` (or add a folder in Settings) and
-double-click one. DS and 3DS games show both screens, one above the other; click the bottom one to touch it. On a
+double-click one. A DS game plays on one screen by default, the way PokeDaisy does on a one-screen handheld: the
+game fills the window and its touch screen floats in when the game wants it (T or LT brings it up yourself; click it
+to touch). G or RT steps through the other layouts (side by side, large + small, picture in picture, stacked), and
+Settings > Display picks the one a game starts in. 3DS games show both screens, one above the other. On a
 3DS game the arrow keys are the circle pad and I / J / K / L the D-pad. 3DS games must be decrypted: Bloom carries
 no console keys. A controller (Xbox, PlayStation, Switch Pro or any MFi pad) works too: hold the right stick in to
 fast-forward. Saves are backed up before each game starts (`~/Library/Application Support/Bloom/Data`).
 
-The companion opens in its own window beside a GB, GBA or DS game (⌘K shows or hides it): PARTY, BATTLE (the foe's
+The companion opens inside the game's window on a GB, GBA or DS game (C, ⌘K or the controller's Xbox button):
+as a window over the dimmed game that your buttons work, or as a side panel you can lock beside it (Settings >
+Display). It has PARTY, BATTLE (the foe's
 weaknesses, your moves' matchups, the foe's team) and BAG, SwiftUI screens over PokeDaisy's own Kotlin game logic
 (`shared/`, built for macOS as `BloomShared.framework`).
 

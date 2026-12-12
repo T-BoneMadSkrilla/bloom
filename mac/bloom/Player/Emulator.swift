@@ -44,6 +44,14 @@ final class Emulator: GameSession {
     private var running = true
     private var thread: Thread?
     private var fastForward = false
+    private var pulse: (bits: UInt32, frames: Int) = (0, 0)
+
+    // DS LAYOUT (DsLayout.h): asked for by the main thread, worked out here after each frame.
+    private var dsMode = Int32(PKDS_ONE)
+    private var dsManualTouch = false
+    private var arrangement = PkdsArrangement()
+    private var field: [UInt32] = []
+    private(set) var fieldSerial = 0
 
     init(rom: URL, data: URL) {
         self.rom = rom
@@ -67,6 +75,7 @@ final class Emulator: GameSession {
         let opened = rom.path.withCString { r in save.path.withCString { s in pk_api_init(r, s) } }
         guard opened else { return false }
         platform = GamePlatform(rawValue: pk_api_platform()) ?? .none
+        if platform == .nds { pkds_reset() }
         pk_api_set_audio_rate(Double(AudioOutput.rate))
         audio.start()
         let t = Thread { [weak self] in self?.loop() }
@@ -102,6 +111,28 @@ final class Emulator: GameSession {
         lock.lock()
         touch = (down, min(max(x, 0), 255), min(max(y, 0), 191))
         lock.unlock()
+    }
+
+    /// Presses [bits] for a few frames, as a tap would.
+    func tap(_ bits: UInt32) {
+        lock.lock()
+        pulse = (bits, 6)
+        lock.unlock()
+    }
+
+    func setDsLayout(_ mode: Int32, manualTouch: Bool) {
+        lock.lock()
+        dsMode = mode
+        dsManualTouch = manualTouch
+        lock.unlock()
+    }
+
+    /// Where the DS's screens go for the last picture, and the field held behind a page (if it changed since [serial]).
+    func takeDsLayout(fieldAfter serial: Int, _ useField: (UnsafeBufferPointer<UInt32>) -> Void) -> (PkdsArrangement, Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        if fieldSerial != serial, !field.isEmpty { field.withUnsafeBufferPointer { useField($0) } }
+        return (arrangement, fieldSerial)
     }
 
     /// The last picture, if it changed since [serial].
@@ -159,8 +190,13 @@ final class Emulator: GameSession {
         var frames = 0
         while true {
             lock.lock()
-            let go = running, bits = keys, pen = touch, queued = commands
-            let ff = fastForward
+            var bits = keys
+            let go = running, pen = touch, queued = commands
+            let ff = fastForward, mode = dsMode, manual = dsManualTouch
+            if pulse.frames > 0 {
+                bits |= pulse.bits
+                pulse.frames -= 1
+            }
             commands.removeAll()
             lock.unlock()
             guard go else { break }
@@ -173,7 +209,8 @@ final class Emulator: GameSession {
             if let samples = pk_api_audio(&count), count > 0, !ff {
                 audio.write(samples, count: Int(count))
             }
-            publishFrame()
+            let layout = platform == .nds ? pkds_arrange(mode, manual, bits & Key.x != 0) : PkdsArrangement()
+            publishFrame(layout)
 
             frames += 1
             if frames % 30 == 0 { pk_api_set_audio_rate(audio.drift()) }
@@ -197,7 +234,7 @@ final class Emulator: GameSession {
         CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 
-    private func publishFrame() {
+    private func publishFrame(_ layout: PkdsArrangement) {
         if platform == .nds {
             guard let top = pk_nds_top(), let bottom = pk_nds_bottom() else { return }
             let n = Int(PK_NDS_W) * Int(PK_NDS_H)
@@ -206,6 +243,12 @@ final class Emulator: GameSession {
             frame.withUnsafeMutableBufferPointer { p in
                 p.baseAddress!.update(from: top, count: n)
                 (p.baseAddress! + n).update(from: bottom, count: n)
+            }
+            arrangement = layout
+            if layout.captureField {
+                if field.count != n { field = [UInt32](repeating: 0, count: n) }
+                field.withUnsafeMutableBufferPointer { $0.baseAddress!.update(from: top, count: n) }
+                fieldSerial &+= 1
             }
             frameW = Int(PK_NDS_W)
             frameH = Int(PK_NDS_H) * 2

@@ -13,7 +13,7 @@ final class PlayerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var signals: DispatchSourceSignal?
     private var stopped = false
     private var terminating = false
-    private var companionWindow: NSWindow?
+    private var companionHost: CompanionHost?
     private var companionModel: CompanionModel?
 
     init(session: GameSession) {
@@ -22,7 +22,8 @@ final class PlayerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let view: NSView
-        let (w, h) = startSize()
+        var (w, h) = startSize()
+        if emulator is Emulator { w = CompanionHost.startWidth(w) }
         let bounds = NSRect(x: 0, y: 0, width: w, height: h)
         if let n3ds = emulator as? N3dsSession {
             let code = n3ds.prepare()
@@ -36,7 +37,13 @@ final class PlayerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 FileHandle.standardError.write("Bloom: couldn't open \(emulator.rom.path)\n".data(using: .utf8)!)
                 exit(2)
             }
-            view = GameView(frame: bounds, emulator: gba)
+            let game = GameView(frame: bounds, emulator: gba)
+            let model = CompanionModel()
+            let host = CompanionHost(frame: bounds, game: game, model: model)
+            companionHost = host
+            companionModel = model
+            model.start()
+            view = host
         } else {
             exit(2)
         }
@@ -51,8 +58,7 @@ final class PlayerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.contentView = view
         window.center()
         window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(view)
-        if emulator is Emulator { openCompanion() }
+        window.makeFirstResponder(companionHost?.game ?? view)
         if ProcessInfo.processInfo.environment["BLOOM_FULLSCREEN"] == "1" { window.toggleFullScreen(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -79,36 +85,15 @@ final class PlayerDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         signals = source
     }
 
-    /// The companion in its own window to the game's right, like the bottom screen of a two-screen handheld.
-    private func openCompanion() {
-        let model = CompanionModel()
-        let host = NSHostingView(rootView: CompanionView(model: model))
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: window.frame.height),
-                         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        w.title = "Companion"
-        w.isReleasedWhenClosed = false
-        w.contentView = host
-        w.contentMinSize = NSSize(width: 320, height: 360)
-        var frame = window.frame
-        frame.origin.x -= 210
-        window.setFrame(frame, display: false)
-        w.setFrameTopLeftPoint(NSPoint(x: frame.maxX + 8, y: frame.maxY))
-        w.orderFront(nil)
-        companionWindow = w
-        companionModel = model
-        model.start()
-    }
-
     @objc func toggleCompanion(_ sender: Any?) {
-        guard let w = companionWindow else { return }
-        if w.isVisible { w.orderOut(nil) } else { w.orderFront(nil) }
+        companionHost?.toggle()
     }
 
-    /// Four times the game's size (two for a DS's two screens), so it opens sharp.
+    /// Four times the game's size (a DS's two screens side by side, twice), so it opens sharp.
     private func startSize() -> (CGFloat, CGFloat) {
         if emulator is N3dsSession { return (800, 960) }   // 400x240 over 320x240, twice
         switch emulator.rom.pathExtension.lowercased() {
-        case "nds": return (512, 768)
+        case "nds": return (1024, 768)
         case "gb", "gbc": return (640, 576)
         default: return (960, 640)
         }
