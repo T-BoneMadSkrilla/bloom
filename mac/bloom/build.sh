@@ -64,7 +64,7 @@ ar rcs "$work/libbloomds.a" "$ds"/*.o
 
 swiftc -O -target arm64-apple-macos14 -import-objc-header "$here/Player/Bridging.h" -I "$core/include" \
   -L "$work" -lbloomds \
-  -I "$here/n3ds" -F "$kotlin" "$here"/Player/*.swift -L "$core" -lpkcore -lc++ -lz -L "$n3ds" -lpk_n3ds \
+  -I "$here/n3ds" -F "$kotlin" "$here"/Player/*.swift "$here/Sources/Bloom/Bindings.swift" -L "$core" -lpkcore -lc++ -lz -L "$n3ds" -lpk_n3ds \
   -framework BloomShared \
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$work/Bloom Player"
 swiftc -O -parse-as-library -target arm64-apple-macos14 "$here"/Sources/Bloom/*.swift -o "$work/Bloom"

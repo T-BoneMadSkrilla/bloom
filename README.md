@@ -25,7 +25,7 @@ own, for a second display), and each game keeps the one you left it on; Settings
 Drag the gap between two screens to make one bigger. 3DS games show both screens, one above the other. On a
 3DS game the arrow keys are the circle pad and I / J / K / L the D-pad. 3DS games must be decrypted: Bloom carries
 no console keys. A controller (Xbox, PlayStation, Switch Pro or any MFi pad) works too: hold the right stick in to
-fast-forward. Saves are backed up before each game starts (`~/Library/Application Support/Bloom/Data`).
+fast-forward. Settings > Controls remaps every button and hotkey, a key and a controller button each. Saves are backed up before each game starts (`~/Library/Application Support/Bloom/Data`).
 
 The companion opens inside the game's window on a GB, GBA or DS game (C, ⌘K or the controller's Xbox button):
 as a window over the dimmed game that your buttons work (beside the game when the window has room for both), or as a

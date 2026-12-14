@@ -30,7 +30,4 @@ enum Pad {
         for b in [pad.buttonHome, pad.buttonMenu, pad.buttonOptions] { b?.preferredSystemGestureState = .disabled }
         current = pad
     }
-
-    /// Fast-forward while the right stick is pressed in.
-    static var fastForward: Bool { current?.rightThumbstickButton?.isPressed == true }
 }

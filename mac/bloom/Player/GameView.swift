@@ -298,11 +298,6 @@ final class GameView: MTKView, MTKViewDelegate {
         emulator.setDsLayout(dsMode, manualTouch: manualTouch)
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        syncTouchWindow()
-    }
-
     private func syncTouchWindow() {
         guard emulator.platform == .nds, window != nil else { return }
         if dsMode == Self.twoWindows {
@@ -398,35 +393,22 @@ final class GameView: MTKView, MTKViewDelegate {
 
     override var acceptsFirstResponder: Bool { true }
 
-    private static let keyMap: [UInt16: UInt32] = [
-        126: Key.up, 125: Key.down, 123: Key.left, 124: Key.right,
-        6: Key.a, 7: Key.b,                         // Z, X
-        36: Key.start, 51: Key.select,              // Return, Delete
-        12: Key.l, 14: Key.r,                       // Q, E
-        48: Key.x, 3: Key.y,                        // Tab, F
+    /// BUTTON MAPPING (Bindings.swift), read again each time the game's window comes forward.
+    private var bindings = Bindings.load()
+    private var keyObserver: NSObjectProtocol?
+
+    private static let gameBits: [Control: UInt32] = [
+        .up: Key.up, .down: Key.down, .left: Key.left, .right: Key.right, .a: Key.a, .b: Key.b, .x: Key.x, .y: Key.y,
+        .l: Key.l, .r: Key.r, .start: Key.start, .select: Key.select,
     ]
-    private static let companionKeys: [UInt16: CompanionButton] = [
-        126: .up, 125: .down, 123: .left, 124: .right, 6: .a, 7: .b, 12: .l, 14: .r, 36: .start, 53: .b,
+    private static let companionButtons: [Control: CompanionButton] = [
+        .up: .up, .down: .down, .left: .left, .right: .right, .a: .a, .b: .b, .l: .l, .r: .r, .start: .start,
     ]
-    private static let fastForwardKey: UInt16 = 49  // Space
-    private static let touchKey: UInt16 = 17        // T: the DS's touch screen
-    private static let layoutKey: UInt16 = 5        // G: the next DS LAYOUT
-    private static let companionKey: UInt16 = 8     // C: the companion
+    private static let escape: UInt16 = 53
 
     override func keyDown(with event: NSEvent) {
         if event.modifierFlags.contains(.command) { return super.keyDown(with: event) }
-        if event.keyCode == Self.companionKey, !event.isARepeat { companionToggle?(); return }
-        if companionHasButtons {
-            if let b = Self.companionKeys[event.keyCode] { companionPress?(b) }
-            return
-        }
-        if event.isARepeat { return }
-        if emulator.platform == .nds {
-            if event.keyCode == Self.touchKey { return toggleTouchScreen() }
-            if event.keyCode == Self.layoutKey { return stepDsLayout() }
-        }
-        held.insert(event.keyCode)
-        updateKeys()
+        press(event.keyCode, repeated: event.isARepeat)
     }
 
     override func keyUp(with event: NSEvent) {
@@ -434,7 +416,47 @@ final class GameView: MTKView, MTKViewDelegate {
         updateKeys()
     }
 
-    override func flagsChanged(with event: NSEvent) {}
+    /// Shift, Control and Option can be buttons too: each change of one is its press or its release.
+    override func flagsChanged(with event: NSEvent) {
+        guard KeyName.modifiers.contains(event.keyCode) else { return }
+        if held.contains(event.keyCode) {
+            held.remove(event.keyCode)
+            updateKeys()
+        } else {
+            press(event.keyCode, repeated: false)
+        }
+    }
+
+    private func press(_ code: UInt16, repeated: Bool) {
+        let controls = bindings.controls(forKeys: [code])
+        if controls.contains(.companion), !repeated { companionToggle?(); return }
+        if companionHasButtons {
+            if code == Self.escape {
+                companionPress?(.b)
+            } else if let b = controls.lazy.compactMap({ Self.companionButtons[$0] }).first {
+                companionPress?(b)
+            }
+            return
+        }
+        if repeated { return }
+        if emulator.platform == .nds {
+            if controls.contains(.touchScreen) { return toggleTouchScreen() }
+            if controls.contains(.dsLayout) { return stepDsLayout() }
+        }
+        held.insert(code)
+        updateKeys()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncTouchWindow()
+        if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+        keyObserver = window.map { w in
+            NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: w, queue: .main) {
+                [weak self] _ in MainActor.assumeIsolated { self?.bindings = Bindings.load() }
+            }
+        }
+    }
 
     /// Opening the companion's window lets go of every key, so none stays held in the game.
     func releaseKeys() {
@@ -443,7 +465,7 @@ final class GameView: MTKView, MTKViewDelegate {
     }
 
     private func updateKeys() {
-        keyboard = held.reduce(0) { $0 | (Self.keyMap[$1] ?? 0) }
+        keyboard = bindings.controls(forKeys: held).reduce(0) { $0 | (Self.gameBits[$1] ?? 0) }
     }
 
     // MARK: controller
@@ -451,32 +473,25 @@ final class GameView: MTKView, MTKViewDelegate {
     private func controllerKeys() -> UInt32 {
         guard let pad = Pad.current else { return 0 }
         var bits: UInt32 = 0
+        for (control, bit) in Self.gameBits where bindings.pressed(control, pad) { bits |= bit }
+        // The left stick walks whatever the D-pad's buttons are.
         let stick = pad.leftThumbstick
-        if pad.dpad.up.isPressed || stick.yAxis.value > 0.5 { bits |= Key.up }
-        if pad.dpad.down.isPressed || stick.yAxis.value < -0.5 { bits |= Key.down }
-        if pad.dpad.left.isPressed || stick.xAxis.value < -0.5 { bits |= Key.left }
-        if pad.dpad.right.isPressed || stick.xAxis.value > 0.5 { bits |= Key.right }
-        // The game's A is the pad's right face button, as on the consoles.
-        if pad.buttonB.isPressed { bits |= Key.a }
-        if pad.buttonA.isPressed { bits |= Key.b }
-        if pad.buttonY.isPressed { bits |= Key.x }
-        if pad.buttonX.isPressed { bits |= Key.y }
-        if pad.leftShoulder.isPressed { bits |= Key.l }
-        if pad.rightShoulder.isPressed { bits |= Key.r }
-        // In a DS game the triggers are TOUCH SCREEN and DS LAYOUT.
+        if stick.yAxis.value > 0.5 { bits |= Key.up }
+        if stick.yAxis.value < -0.5 { bits |= Key.down }
+        if stick.xAxis.value < -0.5 { bits |= Key.left }
+        if stick.xAxis.value > 0.5 { bits |= Key.right }
+        // Outside a DS game the DS hotkeys' buttons (the triggers, unless moved) are L and R.
         if emulator.platform != .nds {
-            if pad.leftTrigger.isPressed { bits |= Key.l }
-            if pad.rightTrigger.isPressed { bits |= Key.r }
+            if bindings.pressed(.touchScreen, pad) { bits |= Key.l }
+            if bindings.pressed(.dsLayout, pad) { bits |= Key.r }
         }
-        if pad.buttonMenu.isPressed { bits |= Key.start }
-        if pad.buttonOptions?.isPressed == true { bits |= Key.select }
         return bits
     }
 
     /// The controller's hotkeys and, while the companion's window is open, its buttons for the companion: pressed once
     /// on the way down, repeated while a direction is held.
     private func pollController() {
-        let ff = held.contains(Self.fastForwardKey) || Pad.fastForward
+        let ff = bindings.key(.fastForward).map(held.contains) == true || bindings.pressed(.fastForward, Pad.current)
         if ff != fastForwarding {
             fastForwarding = ff
             emulator.setFastForward(ff)
@@ -487,21 +502,22 @@ final class GameView: MTKView, MTKViewDelegate {
             if down { now.insert(name) }
             return down && !padWas.contains(name)
         }
-        if edge("home", pad.buttonHome?.isPressed == true) { companionToggle?() }
+        if edge("companion", bindings.pressed(.companion, pad)) { companionToggle?() }
         if emulator.platform == .nds, !companionHasButtons {
-            if edge("lt", pad.leftTrigger.isPressed) { toggleTouchScreen() }
-            if edge("rt", pad.rightTrigger.isPressed) { stepDsLayout() }
+            if edge("touch", bindings.pressed(.touchScreen, pad)) { toggleTouchScreen() }
+            if edge("layout", bindings.pressed(.dsLayout, pad)) { stepDsLayout() }
         }
         if companionHasButtons {
             let stick = pad.leftThumbstick
+            let b = bindings
             let buttons: [(String, Bool, CompanionButton, Bool)] = [
-                ("up", pad.dpad.up.isPressed || stick.yAxis.value > 0.5, .up, true),
-                ("down", pad.dpad.down.isPressed || stick.yAxis.value < -0.5, .down, true),
-                ("left", pad.dpad.left.isPressed || stick.xAxis.value < -0.5, .left, true),
-                ("right", pad.dpad.right.isPressed || stick.xAxis.value > 0.5, .right, true),
-                ("a", pad.buttonB.isPressed, .a, false), ("b", pad.buttonA.isPressed, .b, false),
-                ("l", pad.leftShoulder.isPressed, .l, false), ("r", pad.rightShoulder.isPressed, .r, false),
-                ("start", pad.buttonMenu.isPressed, .start, false),
+                ("up", b.pressed(.up, pad) || stick.yAxis.value > 0.5, .up, true),
+                ("down", b.pressed(.down, pad) || stick.yAxis.value < -0.5, .down, true),
+                ("left", b.pressed(.left, pad) || stick.xAxis.value < -0.5, .left, true),
+                ("right", b.pressed(.right, pad) || stick.xAxis.value > 0.5, .right, true),
+                ("a", b.pressed(.a, pad), .a, false), ("b", b.pressed(.b, pad), .b, false),
+                ("l", b.pressed(.l, pad), .l, false), ("r", b.pressed(.r, pad), .r, false),
+                ("start", b.pressed(.start, pad), .start, false),
             ]
             let t = CACurrentMediaTime()
             for (name, down, button, repeats) in buttons {

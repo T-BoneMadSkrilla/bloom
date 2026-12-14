@@ -1,4 +1,5 @@
 import AppKit
+import GameController
 import SwiftUI
 
 struct SettingsView: View {
@@ -8,7 +9,7 @@ struct SettingsView: View {
             DisplaySettings().tabItem { Label("Display", systemImage: "display") }
             ControlsSettings().tabItem { Label("Controls", systemImage: "gamecontroller") }
         }
-        .frame(width: 540, height: 480)
+        .frame(width: 640, height: 600)
     }
 }
 
@@ -106,33 +107,148 @@ struct DisplaySettings: View {
     }
 }
 
+/// BUTTON MAPPING (Bindings.swift): a key and a controller button per control. A game picks the change up the next
+/// time its window comes forward.
 struct ControlsSettings: View {
-    private let keys: [(String, String)] = [
-        ("D-pad", "Arrow keys"), ("A  B", "Z  X"), ("X  Y", "Tab  F"),
-        ("L  R", "Q  E"), ("Start  Select", "Return  Delete"),
-        ("Fast-forward (held)", "Space"), ("Save / load state", "⌘S  ⌘L"),
-        ("Full screen", "⌃⌘F"), ("Companion", "C  or  ⌘K"), ("Quit game", "⌘Q"),
-        ("DS: touch screen, next layout", "T  G"),
-        ("3DS: circle pad", "Arrow keys"), ("3DS: D-pad", "I  J  K  L"),
-        ("3DS: ZL  ZR  HOME", "1  2  H"),
-        ("Controller: A  B", "B  A (right and bottom buttons)"), ("Controller: X  Y", "Y  X"),
-        ("Controller: Start  Select", "Menu  View"), ("Controller: fast-forward", "Right stick press"),
-        ("Controller: companion", "Xbox button"), ("Controller: DS touch screen, next layout", "LT  RT"),
-        ("Controller: 3DS circle pad, HOME", "Left stick, Xbox button"),
+    @State private var bindings = Bindings.load()
+    @StateObject private var listener = BindingListener()
+
+    private let fixed: [(String, String)] = [
+        ("Save / load state", "⌘S  ⌘L"), ("Full screen", "⌃⌘F"), ("Companion", "⌘K"), ("Quit game", "⌘Q"),
+        ("Close the companion", "Escape"), ("D-pad / circle pad", "Controller's left stick"),
+        ("DS / 3DS touch screen", "Click or drag on it"),
     ]
 
     var body: some View {
         Form {
-            Section("Controller") {
-                Text("Xbox, PlayStation and other controllers work as they connect: the right face button is the game's A, the bottom one B, Menu is START and Options SELECT. On a DS or 3DS game, click or drag on the bottom screen to touch it.")
-                    .foregroundStyle(.secondary)
+            Section {
+                Text("Click a key or a button, then press the one you want. Escape cancels. Right-click to clear one or put it back. Xbox, PlayStation, Switch Pro and other controllers work as they connect; their buttons are named here by the Xbox pad's.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Keyboard") {
-                ForEach(keys, id: \.0) { k in
-                    LabeledContent(k.0) { Text(k.1).monospaced() }
+            ForEach(Control.Group.allCases, id: \.self) { group in
+                Section {
+                    ForEach(Control.allCases.filter { $0.group == group }) { c in row(c) }
+                } header: {
+                    HStack {
+                        Text(group.rawValue)
+                        Spacer()
+                        Text("Keyboard").frame(width: 120)
+                        Text("Controller").frame(width: 150)
+                    }
+                }
+            }
+            Section("Always") {
+                ForEach(fixed, id: \.0) { f in LabeledContent(f.0) { Text(f.1) } }
+            }
+            Section {
+                Button("Restore Defaults") {
+                    listener.stop()
+                    Bindings.reset()
+                    bindings = Bindings.load()
                 }
             }
         }
         .formStyle(.grouped)
+        .onDisappear { listener.stop() }
+    }
+
+    private func row(_ c: Control) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(c.title)
+                if let note = c.note { Text(note).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer()
+            cell(c, pad: false).frame(width: 120)
+            cell(c, pad: true).frame(width: 150)
+        }
+    }
+
+    private func cell(_ c: Control, pad: Bool) -> some View {
+        let listening = listener.target?.control == c && listener.target?.pad == pad
+        let name = pad ? bindings.pad(c)?.title : bindings.key(c).map(KeyName.of)
+        return Button {
+            listener.listen(for: c, pad: pad) { key, button in
+                if pad { bindings.setPad(button, for: c) } else { bindings.setKey(key, for: c) }
+                bindings.save()
+            }
+        } label: {
+            Text(listening ? (pad ? "Press a button…" : "Press a key…") : name ?? "None")
+                .foregroundStyle(listening ? Color.accentColor : name == nil ? .secondary : .primary)
+                .frame(maxWidth: .infinity)
+        }
+        .contextMenu {
+            Button("Clear") {
+                if pad { bindings.setPad(nil, for: c) } else { bindings.setKey(nil, for: c) }
+                bindings.save()
+            }
+            Button("Default") {
+                if pad { bindings.setPad(c.defaultPad, for: c) } else { bindings.setKey(c.defaultKey, for: c) }
+                bindings.save()
+            }
+        }
+    }
+}
+
+/// Waits for the next key (any key but Escape, which cancels; Shift, Control and Option count) or controller button.
+@MainActor
+final class BindingListener: ObservableObject {
+    struct Target: Equatable { let control: Control; let pad: Bool }
+    @Published private(set) var target: Target?
+    private var monitor: Any?
+    private var timer: Timer?
+    private var done: ((UInt16?, PadButton?) -> Void)?
+    private var heldAtStart = Set<PadButton>()
+
+    func listen(for control: Control, pad: Bool, done: @escaping (UInt16?, PadButton?) -> Void) {
+        stop()
+        target = Target(control: control, pad: pad)
+        self.done = done
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+            guard let self else { return event }
+            if event.type == .keyDown, event.keyCode == 53 {
+                self.stop()
+                return nil
+            }
+            guard !pad else { return nil }
+            if event.type == .flagsChanged, !KeyName.modifiers.contains(event.keyCode) { return event }
+            self.finish(key: event.keyCode, button: nil)
+            return nil
+        }
+        guard pad else { return }
+        let gamepad = GCController.current?.extendedGamepad ?? GCController.controllers().first?.extendedGamepad
+        // Home, Menu and View are the game's while listening, not Launchpad's.
+        for b in [gamepad?.buttonHome, gamepad?.buttonMenu, gamepad?.buttonOptions] { b?.preferredSystemGestureState = .disabled }
+        heldAtStart = Set(PadButton.allCases.filter { gamepad.map($0.isPressed) == true })
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pollPad() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private func pollPad() {
+        guard let gamepad = GCController.current?.extendedGamepad ?? GCController.controllers().first?.extendedGamepad
+        else { return }
+        let down = Set(PadButton.allCases.filter { $0.isPressed(gamepad) })
+        heldAtStart.formIntersection(down)
+        if let pressed = PadButton.allCases.first(where: { down.contains($0) && !heldAtStart.contains($0) }) {
+            finish(key: nil, button: pressed)
+        }
+    }
+
+    private func finish(key: UInt16?, button: PadButton?) {
+        let done = self.done
+        stop()
+        done?(key, button)
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        timer?.invalidate()
+        timer = nil
+        target = nil
+        done = nil
     }
 }

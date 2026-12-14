@@ -20,13 +20,13 @@ final class N3dsView: NSView {
         static let zl: UInt32 = 1 << 14, zr: UInt32 = 1 << 15, home: UInt32 = 1 << 16
     }
 
-    private static let keyMap: [UInt16: UInt32] = [
-        34: B.up, 40: B.down, 38: B.left, 37: B.right,  // I K J L: the D-pad
-        6: B.a, 7: B.b, 48: B.x, 3: B.y,               // Z X Tab F
-        12: B.l, 14: B.r, 18: B.zl, 19: B.zr,          // Q E 1 2
-        36: B.start, 51: B.select, 4: B.home,          // Return Delete H
+    /// BUTTON MAPPING (Bindings.swift): Up / Down / Left / Right's keys are the circle pad, the D-pad rows the 3DS's own.
+    private var bindings = Bindings.load()
+    private var keyObserver: NSObjectProtocol?
+    private static let buttonBits: [Control: UInt32] = [
+        .dsUp: B.up, .dsDown: B.down, .dsLeft: B.left, .dsRight: B.right, .a: B.a, .b: B.b, .x: B.x, .y: B.y,
+        .l: B.l, .r: B.r, .zl: B.zl, .zr: B.zr, .start: B.start, .select: B.select, .home: B.home,
     ]
-    private static let fastForwardKey: UInt16 = 49     // Space
 
     init(frame: CGRect, session: N3dsSession) {
         self.session = session
@@ -46,6 +46,12 @@ final class N3dsView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+        keyObserver = window.map { w in
+            NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: w, queue: .main) {
+                [weak self] _ in MainActor.assumeIsolated { self?.bindings = Bindings.load() }
+            }
+        }
         guard window != nil, timer == nil else { return }
         let t = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in self?.poll() }
         RunLoop.main.add(t, forMode: .common)
@@ -93,38 +99,28 @@ final class N3dsView: NSView {
         held.remove(event.keyCode)
     }
 
-    override func flagsChanged(with event: NSEvent) {}
+    /// Shift, Control and Option can be buttons too: each change of one is its press or its release.
+    override func flagsChanged(with event: NSEvent) {
+        guard KeyName.modifiers.contains(event.keyCode) else { return }
+        if held.contains(event.keyCode) { held.remove(event.keyCode) } else { held.insert(event.keyCode) }
+    }
 
     private func poll() {
-        var bits = held.reduce(0) { $0 | (Self.keyMap[$1] ?? 0) }
-        // The arrow keys are the circle pad, as the 3DS games walk with it.
+        let keys = bindings.controls(forKeys: held)
+        var bits = keys.reduce(0) { $0 | (Self.buttonBits[$1] ?? 0) }
         var x: Float = 0, y: Float = 0
-        if held.contains(123) { x -= 1 }
-        if held.contains(124) { x += 1 }
-        if held.contains(126) { y += 1 }
-        if held.contains(125) { y -= 1 }
-        let ff = held.contains(Self.fastForwardKey) || Pad.fastForward
+        if keys.contains(.left) { x -= 1 }
+        if keys.contains(.right) { x += 1 }
+        if keys.contains(.up) { y += 1 }
+        if keys.contains(.down) { y -= 1 }
+        let ff = keys.contains(.fastForward) || bindings.pressed(.fastForward, Pad.current)
         if ff != fastForwarding {
             fastForwarding = ff
             session.setFastForward(ff)
         }
         if let pad = Pad.current {
-            if pad.dpad.up.isPressed { bits |= B.up }
-            if pad.dpad.down.isPressed { bits |= B.down }
-            if pad.dpad.left.isPressed { bits |= B.left }
-            if pad.dpad.right.isPressed { bits |= B.right }
-            // The game's A is the pad's right face button, as on the consoles.
-            if pad.buttonB.isPressed { bits |= B.a }
-            if pad.buttonA.isPressed { bits |= B.b }
-            if pad.buttonY.isPressed { bits |= B.x }
-            if pad.buttonX.isPressed { bits |= B.y }
-            if pad.leftShoulder.isPressed { bits |= B.l }
-            if pad.rightShoulder.isPressed { bits |= B.r }
-            if pad.leftTrigger.isPressed { bits |= B.zl }
-            if pad.rightTrigger.isPressed { bits |= B.zr }
-            if pad.buttonMenu.isPressed { bits |= B.start }
-            if pad.buttonOptions?.isPressed == true { bits |= B.select }
-            if pad.buttonHome?.isPressed == true { bits |= B.home }
+            for (control, bit) in Self.buttonBits where bindings.pressed(control, pad) { bits |= bit }
+            // A controller's circle pad is its left stick.
             let sx = pad.leftThumbstick.xAxis.value, sy = pad.leftThumbstick.yAxis.value
             if abs(sx) > abs(x) { x = sx }
             if abs(sy) > abs(y) { y = sy }
